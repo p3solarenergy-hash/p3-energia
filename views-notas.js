@@ -425,6 +425,7 @@
         ${caixasUsinas(usinasDe(r))}
         <label class="f pr-check"><span style="display:flex;gap:8px;align-items:center;font-weight:500;font-size:13px"><input type="checkbox" name="incluir_uc" ${Number(r.incluir_uc) ? "checked" : ""}> Incluir custos da UC (faturas das geradoras)</span></label>
         <label class="f" data-t="nf">Quem emite<select name="emitente">${opts(Object.entries(EMITENTE), r.emitente)}</select></label>
+        <label class="f pr-check" data-t="nf"><span style="display:flex;gap:8px;align-items:center;font-weight:500;font-size:13px"><input type="checkbox" name="com_boleto" ${Number(r.com_boleto) ? "checked" : ""}> Também gerar o boleto desta NF (ex.: Prisma)</span></label>
         ${campo("dia", "Dia de emitir (1 a 31)", 'type="number" min="1" max="31"')}
         ${campo("valor_padrao", "Valor fixo (R$) — vazio = projetar pelo fechamento", 'inputmode="decimal"')}
         ${campo("custo_pct", "Custo da NF (%)", 'inputmode="decimal" placeholder="Ex.: 6"', "", "nf")}
@@ -442,6 +443,7 @@
         f.usina_ids = marcadas(el); f.usina_id = f.usina_ids[0] || null;
         if (f.tipo === "nf" && !f.usina_ids.length) throw new Error("Marque a usina (ou as usinas) da NF.");
         if (f.tipo === "boleto" && !f.cliente_id) throw new Error("Escolha o cliente do boleto.");
+        f.com_boleto = f.tipo === "nf" && f.com_boleto ? 1 : 0;
         if (f.tipo === "boleto") { f.emitente = "p3"; f.custo_pct = null; f.servico = null; f.tomador = nomeCliente(f.cliente_id); }
         else f.custo_pct = f.custo_pct === "" ? null : n(f.custo_pct);
         f.valor_padrao = f.valor_padrao === "" ? null : n(f.valor_padrao);

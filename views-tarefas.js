@@ -14,6 +14,7 @@
     { nome: "Usinas", ic: "☀️", cor: "#b89b12", desc: "Operação e monitoramento" },
     { nome: "Comercial", ic: "🤝", cor: "#7a4fc0", desc: "Propostas, clientes e visitas" },
     { nome: "Financeiro", ic: "💰", cor: "#2c8a50", desc: "Pagamentos, custos e acertos" },
+    { nome: "Fechamento", ic: "📆", cor: "#a0522d", desc: "Todo mês: relatórios, NFs e boletos de cada cliente" },
     { nome: "NFs e cobranças", ic: "🧾", cor: "#178a8a", desc: "Notas fiscais e boletos" },
     { nome: "Investidores", ic: "📈", cor: "#4b5fc4", desc: "Donos e investidores" },
     { nome: "Outros", ic: "📌", cor: "#6c7a71", desc: "O que não se encaixa nos outros" }
@@ -166,7 +167,7 @@
     const resp = [...new Set([...RESPONSAVEIS, ...tarefas.map(t => t.responsavel).filter(Boolean)])];
     main.innerHTML = `
       <div class="head"><div><p class="kicker">Rotina</p><h1>Tarefas</h1><p>O que está em aberto, com prazo e responsável. Cada tarefa com prazo vai para o Google Agenda com um toque.</p></div>
-        <div class="actions"><button class="btn" id="tfGravar">Gravar no Google</button><button class="btn" id="tfAgendas">Agendas do Google${agendasInfo.some(a => a.ics) ? ` · ${agendasInfo.filter(a => a.ics).length}` : ""}</button><a class="btn" href="https://calendar.google.com/calendar/r" target="_blank" rel="noopener">Abrir Google Agenda</a><button class="btn primary" id="tfNova">+ Nova tarefa</button></div></div>
+        <div class="actions"><button class="btn" id="tfFech">📆 Fechamento do mês</button><button class="btn" id="tfGravar">Gravar no Google</button><button class="btn" id="tfAgendas">Agendas do Google${agendasInfo.some(a => a.ics) ? ` · ${agendasInfo.filter(a => a.ics).length}` : ""}</button><a class="btn" href="https://calendar.google.com/calendar/r" target="_blank" rel="noopener">Abrir Google Agenda</a><button class="btn primary" id="tfNova">+ Nova tarefa</button></div></div>
       <form class="inline" id="tfRapida" style="margin-bottom:14px;align-items:flex-end;flex-wrap:wrap">
         <label class="f" style="flex:1 1 260px">Anotar rápido<input name="titulo" placeholder="Ex.: Ligar para o Denison sobre a manutenção" autocomplete="off"></label>
         <label class="f">Responsável<select name="responsavel">${opts(resp.map(r => [r, r]), "Eduardo")}</select></label>
@@ -174,12 +175,15 @@
         <label class="f">Categoria<select name="categoria">${opts(CATEGORIAS.map(c => [c, c]), "", "—")}</select></label>
         <button class="btn" type="submit">Adicionar</button>
       </form>
+      ${fechamentoGerado(mesFechamento()) ? "" : `<div class="note warn" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Fechamento de ${esc(fmt.mesLongo(mesFechamento()))}</b>: as tarefas do mês (relatórios até o dia 5, NFs e boletos) ainda não foram criadas.</span><button type="button" class="btn sm primary" id="tfFechAviso">Criar agora</button></div>`}
       <div class="tabs">${[["boards", "Boards"], ["visao", "Visão geral"], ["lista", "Todas as tarefas"]].map(([k, l]) => `<button data-aba="${k}" class="${ui.aba === k ? "on" : ""}">${l}</button>`).join("")}</div>
       <div id="tfAba"></div>`;
     $$(".tabs button", main).forEach(b => b.onclick = () => { ui.aba = b.dataset.aba; desenhar(main); });
     $("#tfNova", main).onclick = () => editar(main, { responsavel: "Eduardo", prioridade: "media", status: "aberta" });
     $("#tfAgendas", main).onclick = () => agendas(main);
     $("#tfGravar", main).onclick = () => conectarGoogle();
+    $("#tfFech", main).onclick = () => fechamentoDoMes(main, mesFechamento());
+    if ($("#tfFechAviso", main)) $("#tfFechAviso", main).onclick = () => fechamentoDoMes(main, mesFechamento());
     $("#tfRapida", main).onsubmit = async e => {
       e.preventDefault();
       const f = formData(e.target);
@@ -432,6 +436,69 @@
     if (r) toast(`Google conectado${r.conta ? ` (${r.conta})` : ""}. Tarefas e eventos vão sozinhos para lá.`, "ok");
   }
 
+  // ───────── Fechamento do mês ─────────
+  // Todo mês, as mesmas tarefas para cada cliente: relatório até o dia 5 (quem recebe vem de Envios do mês),
+  // NF e/ou boleto no dia da regra (NFs e cobranças). Ex.: Prisma = relatório + NF + boleto; Valência = relatório + NFs.
+  // Cada tarefa leva a chave mês|tipo|id em origem_id, para não criar a mesma duas vezes.
+  const DIA_RELATORIO = 5;
+  // A partir do dia 20, o fechamento da vez já é o do mês que vem (para estar pronto antes do dia 5).
+  const mesFechamento = () => { const h = hoje(); return Number(h.slice(8)) >= 20 ? window.P3.M.addMonths(h.slice(0, 7), 1) : h.slice(0, 7); };
+  const fechamentoGerado = mes => tarefas.some(t => t.origem_tipo === "fechamento" && String(t.origem_id || "").startsWith(mes + "|"));
+  const diaNoMes = (mes, dia) => { const [a, m] = mes.split("-").map(Number); return `${mes}-${String(Math.min(Number(dia) || DIA_RELATORIO, new Date(a, m, 0).getDate())).padStart(2, "0")}`; };
+  async function fechamentoDoMes(main, mesInicial) {
+    const P = window.P3;
+    let regras, notas;
+    try { [regras, notas] = await Promise.all([api("nf_regras"), api("notas_fiscais"), window.P3_ENVIOS ? window.P3_ENVIOS.carregar(true) : null]); }
+    catch (e) { return toast(e.message, "bad"); }
+    const alvo = r => [r.cliente_id ? P.nomeCliente(r.cliente_id) : "", (Array.isArray(r.usina_ids) && r.usina_ids.length ? r.usina_ids : r.usina_id ? [r.usina_id] : []).map(P.nomeUsina).join(" + ")].filter(Boolean)[0] || "—";
+    const itens = mes => {
+      const out = [];
+      for (const l of window.P3_ENVIOS ? window.P3_ENVIOS.linhas(mes) : []) out.push({
+        chave: `${mes}|rel|${l.tipo}|${l.id}`, grupo: l.tipo === "cliente" ? 0 : 1, titulo: `Relatório de ${fmt.mes(l.ref)} · ${l.nome}`, prazo: diaNoMes(mes, DIA_RELATORIO), cliente: l.nome,
+        o: l.tipo === "cliente" ? "Relatório do cliente" : "Relatório do dono", feito: !!l.enviado,
+        descricao: `Gerar e enviar o extrato ${l.tipo === "cliente" ? "de economia" : "de repasse"} de ${fmt.mesLongo(l.ref)} até o dia ${DIA_RELATORIO}. Depois, marcar em Envios do mês.` });
+      for (const r of regras.filter(x => x.ativo !== 0)) {
+        const nome = alvo(r), prazo = diaNoMes(mes, r.dia), feito = notas.some(x => x.regra_id === r.id && x.competencia === mes && x.status !== "cancelada");
+        const base = { prazo, cliente: nome, feito, grupo: 0 };
+        if (r.tipo === "boleto") out.push({ ...base, chave: `${mes}|boleto|${r.id}`, titulo: `Gerar boleto · ${nome}`, o: "Boleto", descricao: `${r.descricao || "Boleto sem NF"}. Valor projetado em NFs e cobranças; lançar o boleto lá com o arquivo.` });
+        else {
+          out.push({ ...base, chave: `${mes}|nf|${r.id}`, titulo: `${r.emitente === "dono" ? "Pegar a NF do dono" : "Emitir NF"} · ${nome}`, o: r.emitente === "dono" ? "NF do dono" : "NF da P3",
+            descricao: `${r.descricao || "NF ao cliente"}. ${r.emitente === "dono" ? "Pedir a cópia ao dono e guardar" : "Texto para o contador e lançamento"} em NFs e cobranças.` });
+          if (Number(r.com_boleto)) out.push({ ...base, feito: false, chave: `${mes}|nfboleto|${r.id}`, titulo: `Gerar boleto da NF · ${nome}`, o: "Boleto da NF", descricao: `Boleto para cobrar a NF de ${fmt.mesLongo(mes)}, com o mesmo valor da NF.` });
+        }
+      }
+      return out.map(i => ({ ...i, existe: tarefas.some(t => t.origem_tipo === "fechamento" && t.origem_id === i.chave) }))
+        .sort((a, b) => a.grupo - b.grupo || a.cliente.localeCompare(b.cliente) || a.prazo.localeCompare(b.prazo));
+    };
+    let mes = mesInicial, lst = [];
+    const html = `<div class="inline" style="margin-bottom:10px;align-items:flex-end"><label class="f">Mês<input type="month" id="fcMes" value="${esc(mes)}"></label></div>
+      <p class="muted" style="margin:0 0 10px;font-size:12.5px">Relatórios até o dia ${DIA_RELATORIO}; NF e boleto no dia de cada regra. Quem recebe relatório vem do cadastro (Envios do mês) e o que se emite vem das regras de NFs e cobranças (lá dá para marcar "também gerar o boleto").</p>
+      <div id="fcLista"></div>`;
+    const salvo = modal("Tarefas do fechamento", html, {
+      saveLabel: "Criar tarefas",
+      onSave: async el => {
+        const marcadas = $$("[data-fc]", el).filter(c => c.checked && !c.disabled).map(c => lst[Number(c.dataset.fc)]);
+        if (!marcadas.length) throw new Error("Nenhuma tarefa marcada.");
+        for (const i of marcadas) await api("tarefas", { method: "POST", body: { titulo: i.titulo, descricao: i.descricao, responsavel: "Eduardo", categoria: "Fechamento", prioridade: "media", status: "aberta", tipo: "tarefa", prazo: i.prazo, cliente: i.cliente, origem_tipo: "fechamento", origem_id: i.chave } });
+        return marcadas.length;
+      }
+    });
+    const bgs = document.querySelectorAll(".modal-bg"), bg = bgs[bgs.length - 1];
+    const desenharLista = () => {
+      lst = itens(mes);
+      $("#fcLista", bg).innerHTML = lst.length ? `<div class="table-wrap"><table><tbody>${lst.map((i, k) => `<tr>
+          <td style="width:1%"><input type="checkbox" data-fc="${k}" ${i.existe ? "checked disabled" : i.feito ? "" : "checked"} style="width:18px;height:18px" aria-label="${esc(i.titulo)}"></td>
+          <td><b>${esc(i.titulo)}</b><small>${esc(i.o)}</small></td>
+          <td style="white-space:nowrap">${fmt.data(i.prazo)}</td>
+          <td>${i.existe ? badge("Já criada", "ok") : i.feito ? badge("Já feito no sistema", "ok") : ""}</td></tr>`).join("")}</tbody></table></div>`
+        : `<div class="empty">Nada para este mês: cadastre as regras em NFs e cobranças e o relatório mensal no cadastro do cliente.</div>`;
+    };
+    $("#fcMes", bg).onchange = e => { if (e.target.value) { mes = e.target.value; desenharLista(); } };
+    desenharLista();
+    const q = await salvo;
+    if (q) { toast(`${q} tarefa(s) do fechamento criada(s).`, "ok"); ui.board = "Fechamento"; ui.aba = "boards"; await recarregar(main); }
+  }
+
   // ───────── Todas as tarefas (com filtros) ─────────
   function lista(el, main) {
     const resp = [...new Set(tarefas.map(t => t.responsavel).filter(Boolean))];
@@ -485,7 +552,7 @@
     const origens = [...propostas.map(p => [`proposta:${p.id}`, `Proposta ${p.numero || ""} · ${p.cliente || ""}${p.valor_total ? ` · ${fmt.brl(p.valor_total)}` : ""}`, p]),
       ...laudos.map(l => [`laudo:${l.id}`, `Relatório ${l.numero || ""} · ${l.cliente || ""}`, l])];
     const origemAtual = t.origem_tipo && t.origem_id ? `${t.origem_tipo}:${t.origem_id}` : "";
-    if (origemAtual && !origens.some(o => o[0] === origemAtual)) origens.push([origemAtual, "Origem apagada", {}]);
+    if (origemAtual && !origens.some(o => o[0] === origemAtual)) origens.push([origemAtual, t.origem_tipo === "fechamento" ? `Fechamento do mês (${String(t.origem_id).slice(0, 7)})` : "Origem apagada", {}]);
     const resp = [...new Set([...RESPONSAVEIS, ...tarefas.map(x => x.responsavel).filter(Boolean)])];
     const html = `<div class="grid-form">
         <label class="f wide">Lançar como<select name="tipo" id="tfTipo">${opts([["tarefa", "Tarefa (Google Tarefas)"], ["evento", "Evento (Google Agenda)"]], t.tipo || "tarefa")}</select></label>
