@@ -45,17 +45,18 @@
       <div class="head"><div><p class="kicker">Tudo do mês num lugar só</p><h1>Fechamento</h1>
         <p>Um card por cobrança: arrendamento, custos, NF ou boleto, textos e repasse. Os passos se marcam sozinhos pelo que já está lançado.</p></div>
         <div class="actions"><label class="f">Mês de referência${window.P3.mesSelect("fcComp", comp, meses)}</label></div></div>
+      <style>.fc-kpis .kpi{padding:9px 11px;min-width:0;box-shadow:none}.fc-kpis .kpi small{font-size:10px;letter-spacing:.3px}.fc-kpis .kpi b{font-size:clamp(14px,1.35vw,18px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}@media (max-width:560px){.fc-kpis .kpi{padding:7px 8px}.fc-kpis .kpi small{font-size:9px}.fc-kpis .kpi b{font-size:13px;white-space:normal;overflow:visible}}</style>
       <div class="kpis" style="margin-bottom:14px">
         <div class="kpi lead"><small>Fechados</small><b>${cob.filter(c => c.estado === "fechado").length} de ${cob.length}</b><span>${esc(fmt.mesLongo(comp))}</span></div>
         <div class="kpi"><small>Atrasados</small><b class="${cob.some(c => c.estado === "atrasado") ? "neg" : ""}">${cob.filter(c => c.estado === "atrasado").length}</b><span>prazo passou</span></div>
         <div class="kpi"><small>A repassar</small><b>${fmt.brl(cob.filter(c => c.passos.some(p => p.id === "repasse" && !p.repassado)).reduce((s, c) => s + c.valores.repasse, 0))}</b><span>aos donos</span></div>
       </div>
       ${pend.length ? `<div class="card" style="margin-bottom:16px"><h2>O que falta</h2>
-        <div class="table-wrap" style="box-shadow:none"><table><tbody>${pend.map(p => `<tr data-ir="${esc(p.chave)}" style="cursor:pointer"><td>${esc(p.rotulo)}</td><td class="right" style="white-space:nowrap">${p.prazo ? (p.atrasado ? badge(`atrasado · ${fmt.data(p.prazo)}`, "bad") : badge(fmt.data(p.prazo), "warn")) : `<span class="muted">sem prazo</span>`}</td></tr>`).join("")}</tbody></table></div></div>`
+        <div class="table-wrap" style="box-shadow:none"><table><tbody>${pend.slice(0, 6).map(linhaPend).join("")}</tbody></table></div>${pend.length > 6 ? `<details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:13px">Mais ${pend.length - 6} pendência(s)</summary><div class="table-wrap" style="box-shadow:none"><table><tbody>${pend.slice(6).map(linhaPend).join("")}</tbody></table></div></details>` : ""}</div>`
         : cob.length ? `<div class="note ok" style="margin-bottom:16px">Tudo fechado em ${esc(fmt.mesLongo(comp))}.</div>` : ""}
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:16px;align-items:start">${cob.map(c => cardHtml(c, comp)).join("") || `<div class="empty">Nenhuma cobrança cadastrada.</div>`}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(440px,100%),1fr));gap:16px;align-items:start">${cob.map(c => cardHtml(c, comp)).join("") || `<div class="empty">Nenhuma cobrança cadastrada.</div>`}</div>
       ${acomp.length ? `<div class="section"><div class="section-head"><div><h2>Só acompanhamento</h2><p>Usinas cujo arrendamento não passa pela P3: faturas, arrendamento e custos do mês.</p></div></div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;align-items:start">${acomp.map(c => cardHtml(c, comp)).join("")}</div></div>` : ""}`;
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:16px;align-items:start">${acomp.map(c => cardHtml(c, comp)).join("")}</div></div>` : ""}`;
     ligar(main, cards, comp);
   }
 
@@ -87,7 +88,7 @@
     return `<div class="card" id="fc-${esc(c.chave.replace(/[^\w-]/g, "_"))}" style="margin:0">
       <div class="usina-card" style="margin-bottom:6px"><div><h2 style="font-size:17px">${esc(c.titulo)}</h2><p class="sub">${esc(c.dono_ids.map(window.P3.nomeDono).join(" / "))}</p></div>
         <div class="right">${badge(rot, tom)}<small style="display:block" class="muted">${c.feitos} de ${c.total} ✓</small></div></div>
-      ${c.tipo === "cobranca" ? `<div class="kpis" style="margin:6px 0 10px;grid-template-columns:repeat(3,1fr)">
+      ${c.tipo === "cobranca" ? `<div class="kpis fc-kpis" style="margin:6px 0 10px;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
         <div class="kpi"><small>Cobrar do cliente</small><b>${fmt.brl(c.valores.cobrar)}</b></div>
         <div class="kpi"><small>Gestão P3</small><b>${fmt.brl(c.valores.gestao)}</b></div>
         <div class="kpi lead"><small>Ao dono</small><b>${fmt.brl(c.valores.repasse)}</b></div></div>${c.divergente ? `<p class="muted" style="margin:-4px 0 10px;font-size:12.5px">⚠ Valores da nota lançada. Pelo cálculo de hoje seria cobrar ${fmt.brl(c.calculado.cobrar)} e repassar ${fmt.brl(c.calculado.repasse)}: confira a nota.</p>` : ""}` : ""}
@@ -101,6 +102,9 @@
     </div>`;
   }
   const n = v => Number(v) || 0;
+  function linhaPend(p) {
+    return `<tr data-ir="${esc(p.chave)}" style="cursor:pointer"><td>${esc(p.rotulo)}</td><td class="right" style="white-space:nowrap">${p.prazo ? (p.atrasado ? badge(`atrasado · ${fmt.data(p.prazo)}`, "bad") : badge(fmt.data(p.prazo), "warn")) : `<span class="muted">sem prazo</span>`}</td></tr>`;
+  }
 
   // Botões de cada passo: o que resolve ali mesmo.
   function acoes(c, p, comp) {
