@@ -21,6 +21,7 @@
   const ativa = r => r.ativo !== 0 && r.ativo !== "0";
   const usinasDe = x => (Array.isArray(x.usina_ids) && x.usina_ids.length ? x.usina_ids : x.usina_id ? [x.usina_id] : []);
   const ehBoleto = x => x && x.tipo === "boleto";
+  const vazio = v => v == null || v === "";
   const incluiUc = x => x.incluir_uc == null ? ehBoleto(x) : !!Number(x.incluir_uc);
   const dia = (comp, d) => { const [a, m] = comp.split("-").map(Number); const ult = new Date(Date.UTC(a, m, 0)).getUTCDate(); return `${comp}-${String(Math.min(n(d) || 1, ult)).padStart(2, "0")}`; };
 
@@ -65,6 +66,7 @@
     const regras = todas.filter(ativa);
     const notas = extra.notas || db.notasFiscais || [];
     const envios = extra.envios || [], marcas = extra.marcas || [];
+    const creditos = { lotes: (extra.creditos && extra.creditos.lotes) || [], movs: (extra.creditos && extra.creditos.movs) || [] };
     const hoje = extra.hoje || new Date().toISOString().slice(0, 10);
     const m = motor.calcMes(db, comp);
     const usinas = new Map((db.usinas || []).map(u => [u.id, u]));
@@ -96,6 +98,9 @@
     for (const [cli, set] of doCliente) {
       if (comRegra.has(cli)) continue;
       const ids = [...set].sort(), chave = `cli:${cli}|${ids.join("+")}`;
+      // Sem regra, a cobrança começa no 1º mês em que o arrendamento de uma das usinas foi lançado (Star East: nov/26).
+      const inicio = (db.usinaMes || []).filter(x => ids.includes(x.usina_id) && x.arrendamento != null && x.arrendamento !== "").map(x => x.competencia).sort()[0];
+      if (!inicio || comp < inicio) continue;
       if (!grupos.has(chave)) grupos.set(chave, { chave, cliente_id: cli, usina_ids: ids, regras: [] });
     }
     // 3) Usinas ativas fora de qualquer cobrança: acompanhamento.
@@ -121,14 +126,26 @@
       }
       passos.push({ id: "faturas", rotulo: "Faturas Copel do mês", feito: !faltaFat.length, manual: false, prazo: null, detalhe: faltaFat.join(" · ") });
 
-      // 2 — arrendamento confirmado em cada usina.
+      // 2 — arrendamento confirmado em cada usina. Usina com lote em Créditos arrendados (Garcia): o valor do mês é o
+      // do lote (kWh da fatura × preço do dono, como no relatório de créditos); feito quando o mês está lançado lá.
+      const cred = {};
+      for (const u of us) {
+        const lotes = creditos.lotes.filter(l => l.usina_id === u.id);
+        if (!lotes.length) continue;
+        const movs = creditos.movs.filter(x => x.competencia === comp && lotes.some(l => l.id === x.lote_id));
+        cred[u.id] = movs.length ? movs.reduce((a, x) => {
+          const l = lotes.find(y => y.id === x.lote_id), kwh = vazio(x.kwh_fatura) ? n(x.kwh_uby) : n(x.kwh_fatura);
+          return { kwh: r2(a.kwh + kwh), valor: r2(a.valor + (vazio(x.valor_dono) ? r2(kwh * n(l.preco_dono_kwh)) : n(x.valor_dono))), pago: a.pago === undefined ? x.pago_dono || null : a.pago && x.pago_dono ? a.pago : null };
+        }, { kwh: 0, valor: 0, pago: undefined }) : null;
+      }
       const semArr = us.filter(u => {
+        if (u.id in cred) return !cred[u.id];
         const um = (db.usinaMes || []).find(x => x.usina_id === u.id && x.competencia === comp);
         const temValor = um && um.arrendamento != null && um.arrendamento !== "";
         if (!n(u.arrendamento_mensal)) return !temValor;
         return !(temValor || (um && um.status && um.status !== "aberto"));
       });
-      passos.push({ id: "arrendamento", rotulo: "Arrendamento do mês confirmado", feito: !semArr.length, manual: false, prazo: null, detalhe: semArr.map(u => u.nome).join(", ") });
+      passos.push({ id: "arrendamento", rotulo: "Arrendamento do mês confirmado", feito: !semArr.length, manual: false, prazo: null, detalhe: semArr.map(u => u.id in cred ? `${u.nome}: lançar o mês em Créditos arrendados` : u.nome).join(", ") });
 
       // 3 — custos fixos do mês todos lançados.
       const previstos = fin.gerarDoMes((db.custosFixos || []).filter(f => g.usina_ids.includes(f.usina_id)), db.custos || [], comp);
@@ -137,7 +154,7 @@
       const card = {
         chave: g.chave, tipo: g.acompanhamento ? "acompanhamento" : "cobranca", cliente_id: g.cliente_id,
         titulo: g.acompanhamento ? us.map(u => u.nome).join(" + ") : `${(cli && cli.nome) || "Cliente"} · ${us.map(u => u.nome).join(" + ")}`,
-        dono_ids: [...new Set(us.map(u => u.dono_id).filter(Boolean))], usina_ids: g.usina_ids, regras: g.regras, notas: [], usinas: rows, passos,
+        dono_ids: [...new Set(us.map(u => u.dono_id).filter(Boolean))], usina_ids: g.usina_ids, regras: g.regras, notas: [], usinas: rows, passos, creditos: cred,
         valores: { arrendamento: r2(rows.reduce((s, r) => s + r.arrendamento, 0)), gestao: r2(rows.reduce((s, r) => s + r.gestao, 0)), custos: r2(rows.reduce((s, r) => s + r.custosDono + r.geradoraDono, 0)), cobrar: 0, repasse: r2(rows.reduce((s, r) => s + r.liquidoDono, 0)) }
       };
 
@@ -162,11 +179,18 @@
             if (Number(r.com_boleto)) itens.push({ rotulo: "Boleto da NF", feito: !!marcaDe(marcas, g.chave, comp, "boleto_nf"), manual: true, regra_id: r.id });
           }
           passos.push({ id: "emissao", rotulo: "NF / boleto emitido", feito: itens.every(i => i.feito), manual: false, prazo, itens, detalhe: "" });
-          // Com a nota lançada, valem os valores dela (os mesmos da tela de NFs); o cálculo de hoje fica ao lado.
+          // Com a nota lançada, a cobrança é a da nota. O repasse desconta do valor da nota tudo o que o cálculo de hoje
+          // desconta (gestão, custos da UC, custos do dono, mesmo os lançados depois do boleto); já pago = o que foi pago.
           if (card.notas.length === g.regras.length) card.valores.cobrar = r2(card.notas.reduce((s, x) => s + n(x.valor), 0));
           const notasRep = card.notas.filter(x => Number((g.regras.find(r => r.id === x.regra_id) || {}).repasse) === 1);
-          if (notasRep.length) card.valores.repasse = r2(notasRep.reduce((s, x) => s + n(x.repasse_valor), 0));
-          card.divergente = Math.abs(card.valores.cobrar - card.calculado.cobrar) > 0.009 || Math.abs(card.valores.repasse - card.calculado.repasse) > 0.009;
+          if (notasRep.length) {
+            card.notaRepasse = r2(notasRep.reduce((s, x) => s + n(x.repasse_valor), 0));
+            const pago = notasRep.every(x => x.repasse_status === "pago");
+            card.valores.repasse = pago ? card.notaRepasse : Math.max(0, r2(notasRep.reduce((s, x) => s + n(x.valor), 0) - (cob.cobrar - cob.repasse)));
+            card.custosRepasse = r2(cob.custos);
+          }
+          card.divergente = Math.abs(card.valores.cobrar - card.calculado.cobrar) > 0.009
+            || (card.notaRepasse != null && Math.abs(card.valores.repasse - card.notaRepasse) > 0.009);
         }
 
         // 5 — relatório/texto ao cliente.
