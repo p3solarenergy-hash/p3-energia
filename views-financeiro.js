@@ -15,11 +15,12 @@
     if (!ui.comp) ui.comp = P3.mesAtual();
     main.innerHTML = `
       <div class="head"><div><p class="kicker">Contas e acertos</p><h1>Financeiro</h1><p>O que a P3 tem a pagar, quem paga cada custo, o que precisa ser reembolsado e o acerto com cada dono.</p></div>
-        <div class="actions"><button class="btn primary" id="novoCusto">+ Novo custo</button></div></div>
+        <div class="actions"><button class="btn" id="novoParc">+ Serviço parcelado</button><button class="btn primary" id="novoCusto">+ Novo custo</button></div></div>
       <div class="tabs">${[["visao", "Visão geral"], ["custos", "Custos do mês"], ["acerto", "Acerto com donos"], ["fixos", "Custos fixos"]].map(([k, l]) => `<button data-aba="${k}" class="${ui.aba === k ? "on" : ""}">${l}</button>`).join("")}</div>
       <div id="finAba"></div>`;
     $$(".tabs button", main).forEach(b => b.onclick = () => { ui.aba = b.dataset.aba; render(main); });
     $("#novoCusto").onclick = () => editarCusto(null);
+    $("#novoParc").onclick = async () => { if (await P3.servicoParcelado({ usina_id: ui.usina })) await P3.refresh(); };
     const el = $("#finAba", main);
     ({ visao, custos, acerto, fixos })[ui.aba](el, main);
   }

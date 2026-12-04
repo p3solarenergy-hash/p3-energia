@@ -70,7 +70,7 @@
     main.innerHTML = `
       <div class="head"><div><p class="kicker">Empresa P3</p><h1>Financeiro P3</h1><p>As contas da própria P3, separadas do financeiro das usinas: o que a P3 paga e recebe, de quem é cada despesa e o que ainda falta cobrar de volta.</p></div>
         <div class="actions"><label class="btn" for="fpImp">Importar boletos (PDF)</label><input type="file" id="fpImp" accept="application/pdf,.pdf" multiple hidden>
-          <button class="btn" id="fpRec">+ A receber</button><button class="btn primary" id="fpNova">+ Conta a pagar</button></div></div>
+          <button class="btn" id="fpParc">+ Serviço parcelado</button><button class="btn" id="fpRec">+ A receber</button><button class="btn primary" id="fpNova">+ Conta a pagar</button></div></div>
       <div class="kpis">
         ${kpi("Vencido", fmt.brl(somar(vencidas)), vencidas.length ? `${vencidas.length} conta(s) em atraso` : "nada em atraso", vencidas.length ? "bad" : "")}
         ${kpi("A pagar · 30 dias", fmt.brl(somar(aPagar.filter(c => c.vencimento && c.vencimento >= h && c.vencimento <= em30))), `${fmt.brl(somar(aPagar))} em aberto no total`)}
@@ -78,6 +78,7 @@
         ${kpi(`Pago em ${fmt.mes(mes)}`, fmt.brl(somar(pagos.filter(c => String(c.pago_em || "").startsWith(mes)))), `recebido ${fmt.brl(somar(contas.filter(c => c.tipo === "receber" && c.status === "pago" && String(c.pago_em || "").startsWith(mes))))}`)}
         ${terceiros.length ? kpi("Pago por conta de outros", fmt.brl(somar(terceiros.filter(c => c.status === "pago"))), `${fmt.brl(somar(terceiros.filter(c => c.status === "aberto")))} ainda a pagar${aCobrar.length ? ` · ${fmt.brl(somar(aCobrar))} a cobrar` : ""}`, "lead") : ""}
       </div>
+      ${parcelasUsinas()}
       <div class="card" style="margin-top:16px">
         <div class="inline" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
           <select id="fpVer">${opts([["aberto", "Em aberto"], ["pago", "Pagos e recebidos"], ["cancelado", "Cancelados"], ["todos", "Todos"]], ui.ver)}</select>
@@ -101,6 +102,7 @@
 
     $("#fpNova").onclick = () => editar(null, "pagar");
     $("#fpRec").onclick = () => editar(null, "receber");
+    $("#fpParc").onclick = async () => { if (await P3.servicoParcelado()) render(main); };
     $("#fpImp").onchange = e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) importar(fs); };
     $("#fpVer").onchange = e => { ui.ver = e.target.value; desenhar(main); };
     $("#fpTipo").onchange = e => { ui.tipo = e.target.value; desenhar(main); };
@@ -112,6 +114,14 @@
     $$("[data-cod]", main).forEach(b => b.onclick = () => copiar(achar(b.dataset.cod).codigo_barras.replace(/\D/g, ""), "Código de barras copiado."));
     $$("[data-pix]", main).forEach(b => b.onclick = () => copiar(achar(b.dataset.pix).pix, "Pix copia e cola copiado."));
     $$("[data-arq]", main).forEach(b => b.onclick = () => abrirArquivo(b.dataset.arq));
+  }
+
+  // Serviços parcelados que os donos das usinas ainda vão pagar (saem do repasse; ficam no financeiro das usinas).
+  function parcelasUsinas() {
+    const ps = window.P3_PARCELAS.aReceberDasUsinas(P3.state.db.custos);
+    if (!ps.length) return "";
+    return `<div class="card" style="margin-top:16px"><h2>A receber das usinas (serviços parcelados) · ${fmt.brl(somar(ps))}</h2><p class="sub">Cada parcela sai do repasse ao dono no mês dela e se quita quando o repasse é marcado.</p>
+      <div class="table-wrap" style="box-shadow:none"><table><tbody>${ps.map(c => `<tr><td><b>${esc(fmt.mesLongo(c.competencia))}</b></td><td>${esc(c.descricao)}<small>${esc(P3.nomeUsina(c.usina_id))}</small></td><td class="n pos"><b>${fmt.brl(c.valor)}</b></td></tr>`).join("")}</tbody></table></div></div>`;
   }
 
   function linha(c) {
