@@ -158,7 +158,7 @@
         if (row.gestao_modo && !["pct", "valor"].includes(row.gestao_modo)) throw new Error("Gestão P3: use % ou valor fixo.");
         if (row.rateio_modo && !["kwh", "percentual"].includes(row.rateio_modo)) throw new Error("Rateio inválido.");
         if (row.geradora_paga_por && !["cliente", "dono", "p3"].includes(row.geradora_paga_por)) throw new Error("Quem paga a geradora: cliente, dono ou P3.");
-        if (row.arrendamento_recebe && !["p3", "dono"].includes(row.arrendamento_recebe)) throw new Error("Quem recebe o arrendamento: P3 ou dono.");
+        if (row.arrendamento_recebe && !["p3", "dono", "dividido"].includes(row.arrendamento_recebe)) throw new Error("Quem recebe o arrendamento: P3, dono ou dividido.");
       }
       if (table === "custos" || table === "custos_fixos") {
         if (!await this.existe("usinas", row.usina_id)) throw new Error("Usina não encontrada.");

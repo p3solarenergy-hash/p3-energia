@@ -5,7 +5,8 @@
   Reembolso só conta depois que a P3 pagou o custo.
 
   Acerto P3 × dono, por usina no mês:
-    arrendamento recebido pela P3  = arrendamento do mês, se a usina recebe pela P3; senão 0
+    arrendamento recebido pela P3  = arrendamento do mês, se a usina recebe pela P3;
+                                     a gestão, se o cliente paga a gestão direto à P3 e o resto ao dono ("dividido"); senão 0
     saldo                          = recebido pela P3 − gestão P3 − reembolsos pendentes do dono
     saldo positivo: a P3 repassa ao dono. Negativo: o dono paga à P3.
   Os custos do Fechamento do mês não entram no saldo: aparecem à parte, para não contar duas vezes.
@@ -120,9 +121,10 @@
       (db.usinas || []).filter(us => !m.usinas.some(u => u.usina_id === us.id) && custos.some(c => c.usina_id === us.id)).map(us => ({ u: null, us }))
     ).map(({ u, us }) => {
       const doDono = custos.filter(c => c.usina_id === us.id && c.reembolso === "dono" && daP3(c));
-      const recebe = us.arrendamento_recebe === "p3" ? "p3" : "dono";
+      const recebe = ["p3", "dividido"].includes(us.arrendamento_recebe) ? us.arrendamento_recebe : "dono";
       const arrendamento = u ? u.arrendamento : 0, gestao = u ? u.gestao : 0;
-      const recebidoP3 = recebe === "p3" ? arrendamento : 0;
+      // "dividido": o cliente paga a gestão direto à P3 (ex.: Torre Valencia) e o resto ao dono; o dono não deve a gestão.
+      const recebidoP3 = recebe === "p3" ? arrendamento : recebe === "dividido" ? gestao : 0;
       // Imposto da NF que a P3 emitiu: a P3 recolhe e desconta antes de repassar.
       const impostoNf = recebe === "p3" && u ? n(u.custoNf) : 0;
       const reembolsos = soma(doDono.filter(reembolsoPendente), c => c.valor);
