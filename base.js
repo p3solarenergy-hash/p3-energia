@@ -155,7 +155,7 @@
 
     async validate(table, row) {
       if (table === "donos" && row.idioma && !["pt", "en"].includes(row.idioma)) throw new Error("Idioma do texto: português ou inglês.");
-      if (table === "fechamento_marcas" && row.passo && !["cliente_pagou", "repasse"].includes(row.passo)) throw new Error("Marca do fechamento inválida.");
+      if (table === "fechamento_marcas" && row.passo && !["cliente_pagou", "repasse", "boleto_nf"].includes(row.passo)) throw new Error("Marca do fechamento inválida.");
       if (table === "usinas") {
         if (!await this.existe("donos", row.dono_id)) throw new Error("Dono não encontrado.");
         if (!mes(row.inicio_operacao) || !mes(row.fim_operacao)) throw new Error("Início/fim da operação devem ser AAAA-MM.");
