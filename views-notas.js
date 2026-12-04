@@ -86,32 +86,7 @@
   //  • custos da UC: a parte nas faturas das UCs geradoras — entram no boleto por padrão e na NF só se marcar.
   // Repasse ao dono = cobrado − custos da UC cobrados (a P3 paga a Copel) − gestão − custos do dono, na proporção
   // do arrendamento que coube ao cliente em cada usina.
-  function calcCobranca(x, ref) {
-    const m = P3.calcMes(ref), escolhidas = usinasDe(x), comUc = incluiUc(x);
-    const porUsina = new Map();
-    if (x.cliente_id) {
-      for (const row of m.ucs.filter(r => r.cliente_id === x.cliente_id)) {
-        for (const p of row.partes) {
-          if (escolhidas.length && !escolhidas.includes(p.usina_id)) continue;
-          const g = porUsina.get(p.usina_id) || { arr: 0, ger: 0 };
-          g.arr = r2(g.arr + p.arrendamento); g.ger = r2(g.ger + p.geradora); porUsina.set(p.usina_id, g);
-        }
-      }
-    } else for (const uid of escolhidas) { const u = m.usinas.find(y => y.usina_id === uid); if (u) porUsina.set(uid, { arr: u.arrendamento, ger: u.geradoraPagaPor === "cliente" ? u.valorGeradora : 0 }); }
-    let arr = 0, ger = 0, gest = 0, custos = 0, parcial = false;
-    const usinas = [], avisos = [];
-    for (const [uid, g] of porUsina) {
-      const u = m.usinas.find(y => y.usina_id === uid); if (!u) continue;
-      const parte = u.arrendamento ? g.arr / u.arrendamento : 0;
-      arr = r2(arr + g.arr); ger = r2(ger + g.ger);
-      gest = r2(gest + u.gestao * parte);
-      custos = r2(custos + (u.custosDono + u.geradoraDono) * parte);
-      if (u.faltam || u.avisos.length) { parcial = true; avisos.push(...u.avisos.map(a => `${u.usina.nome}: ${a}`)); }
-      usinas.push({ id: uid, nome: u.usina.nome, dono_id: u.dono_id, arr: g.arr, ger: g.ger });
-    }
-    const uc = comUc ? ger : 0, cobrar = r2(arr + uc);
-    return { ref, arr, ger, uc, comUc, gest, custos, cobrar, repasse: Math.max(0, r2(cobrar - uc - gest - custos)), usinas, parcial, avisos };
-  }
+  function calcCobranca(x, ref) { return { ref, ...window.P3_FECH_CARDS.cobranca(P3.calcMes(ref), x) }; }
 
   // O que a regra gera no mês: valor projetado pelo fechamento do mês anterior (ou o valor fixo da regra, se houver) e o repasse.
   function novaDaRegra(r, comp) {
@@ -245,7 +220,7 @@
     return lista.length;
   }
   const avisoQuitados = q => q ? ` ${q} reembolso(s) do dono marcado(s) como recebido(s).` : "";
-  async function recarregar(main) { dados.carregado = false; await carregar(); desenhar(main); }
+  async function recarregar(main) { dados.carregado = false; await carregar(); if (window.P3.state.route === "notas") desenhar(main); else await window.P3.render(); }
   function donosDe(x) {
     const ids = usinasDe(x).length ? usinasDe(x).map(u => (db().by.usinas.get(u) || {}).dono_id)
       : calcCobranca(x, x.referencia || M.addMonths(x.competencia, -1)).usinas.map(u => u.dono_id);
@@ -491,5 +466,6 @@
   }
 
   window.P3_NF = { aviso, pendencias, carregar, lerNf, calcCobranca, novaDaRegra, textoPronto };
+  window.P3.notas = { editarNf, novaDaRegra, quitarReembolsos };
   window.P3.register("notas", { render });
 })();

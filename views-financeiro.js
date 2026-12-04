@@ -133,8 +133,8 @@
     paga.onchange = ajustar; ajustar();
   }
 
-  async function editarCusto(c) {
-    const v = c || { competencia: ui.comp || P3.mesAtual(), categoria: "internet", pago_por: "p3", reembolso: "nao", status: "a_pagar", usina_id: ui.usina };
+  async function editarCusto(c, padrao) {
+    const v = c || { competencia: ui.comp || P3.mesAtual(), categoria: "internet", pago_por: "p3", reembolso: "nao", status: "a_pagar", usina_id: ui.usina, ...(padrao || {}) };
     const html = `<div class="grid-form">
       <label class="f wide">Descrição<input name="descricao" value="${esc(v.descricao || "")}" placeholder="Ex.: Internet da usina"></label>
       <label class="f">Usina<select name="usina_id">${opts(usinaOpts(), v.usina_id, "P3 geral (sem usina)")}</select></label>
@@ -221,5 +221,6 @@
   }
 
   P3.editarFixo = editarFixo;
+  P3.editarCusto = editarCusto;
   P3.register("financeiro", { render });
 })();
