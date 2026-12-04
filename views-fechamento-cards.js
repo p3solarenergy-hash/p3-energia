@@ -105,7 +105,7 @@
       <b style="font-size:12.5px" class="muted">ARRENDAMENTO DO MÊS</b>
       ${c.usinas.map(linhaUsina).join("")}${usinasSemMov.map(id => linhaUsina({ usina: db().by.usinas.get(id), arrendamento: 0 })).join("")}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b style="font-size:12.5px" class="muted">CUSTOS</b>
-        <span class="inline" style="gap:6px">${custos.some(x => x.previsto) ? `<button class="btn sm lime" data-fixos>Lançar fixos</button>` : ""}<button class="btn ghost sm" data-novocusto="${esc(c.usina_ids[0])}">+ custo</button></span></div>
+        <span class="inline" style="gap:6px">${custos.some(x => x.previsto) ? `<button class="btn sm lime" data-fixos>Lançar fixos</button>` : ""}<button class="btn ghost sm" data-novocusto="${esc(c.usina_ids[0])}">+ custo</button><button class="btn ghost sm" data-parc="${esc(c.usina_ids[0])}">+ parcelado</button></span></div>
       ${custos.length ? custos.map(x => `<div class="linha-cat"><span>${esc(x.descricao)} <small class="muted">${esc(nomeUsina(x.usina_id))}${x.previsto ? " · previsto" : x.status === "pago" ? " · pago" : " · a pagar"}</small></span>
         <span class="inline" style="gap:6px"><b>${fmt.brl(x.valor)}</b>${x.previsto ? "" : `<button class="btn ghost sm" data-edcusto="${esc(x.id)}">editar</button>`}</span></div>`).join("") : `<p class="muted" style="margin:4px 0">Nenhum custo neste mês.</p>`}
       <div style="margin-top:10px">${c.passos.map(passoHtml).join("")}</div>
@@ -167,6 +167,7 @@
     $$("[data-ajustar]", main).forEach(b => b.onclick = tentar(async () => { await window.P3.editarFechamento(b.dataset.ajustar, comp); await atualizar(); }));
     $$("[data-fixos]", main).forEach(b => b.onclick = tentar(async () => { const r = await api("custos/gerar", { method: "POST", body: { competencia: comp } }); toast(`${r.criados} custo(s) lançado(s).`, "ok"); await atualizar(); }));
     $$("[data-novocusto]", main).forEach(b => b.onclick = tentar(async () => { await window.P3.editarCusto(null, { competencia: comp, usina_id: b.dataset.novocusto }); await atualizar(); }));
+    $$("[data-parc]", main).forEach(b => b.onclick = tentar(async () => { if (await window.P3.servicoParcelado({ usina_id: b.dataset.parc, inicio: comp })) await atualizar(); }));
     $$("[data-edcusto]", main).forEach(b => b.onclick = tentar(async () => { await window.P3.editarCusto(db().custos.find(x => x.id === b.dataset.edcusto)); await atualizar(); }));
     $$("[data-emitir]", main).forEach(b => b.onclick = tentar(async () => {
       const r = extra.regras.find(x => x.id === b.dataset.emitir);
