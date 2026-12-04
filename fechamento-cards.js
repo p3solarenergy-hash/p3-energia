@@ -1,0 +1,271 @@
+/*
+  Fechamento em cards — contas puras: um card por cobrança (cliente + usinas), os passos do mês e o que falta.
+
+  Card de cobrança = regras ativas de NF/boleto do mesmo cliente e mesmas usinas (Norton = OTS 4 + OTS 2), ou,
+  sem regra, o cliente com UCs vinculadas a usinas (Star East → Rodney). Usina que não entra em nenhum card de
+  cobrança vira card de acompanhamento (só faturas, arrendamento e custos).
+
+  Mês do card = mês de referência (competência das faturas e do fechamento da usina).
+    nota do card     = da regra, com referencia = mês; sem referencia, competencia = mês + 1
+    prazo de emissão = dia da regra no mês da emissão (mês + 1, ou a competência da nota)
+    prazo relatório  = dia 5 de (mês + rel_atraso do cliente; padrão 1)
+  Números: só do motor (calcMes) e da conta de cobrança abaixo, a mesma das NFs e cobranças.
+*/
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./motor"), require("./financeiro"));
+  else root.P3_FECH_CARDS = factory(root.P3_MOTOR, root.P3_FINANCEIRO);
+})(typeof self !== "undefined" ? self : this, function (motor, fin) {
+  "use strict";
+  const n = v => Number(v) || 0;
+  const r2 = motor.r2;
+  const ativa = r => r.ativo !== 0 && r.ativo !== "0";
+  const usinasDe = x => (Array.isArray(x.usina_ids) && x.usina_ids.length ? x.usina_ids : x.usina_id ? [x.usina_id] : []);
+  const ehBoleto = x => x && x.tipo === "boleto";
+  const incluiUc = x => x.incluir_uc == null ? ehBoleto(x) : !!Number(x.incluir_uc);
+  const dia = (comp, d) => { const [a, m] = comp.split("-").map(Number); const ult = new Date(Date.UTC(a, m, 0)).getUTCDate(); return `${comp}-${String(Math.min(n(d) || 1, ult)).padStart(2, "0")}`; };
+
+  // Conta da cobrança (a mesma de "NFs e cobranças"): parte do cliente no arrendamento das usinas, custos da UC
+  // geradora se entram, e o repasse ao dono = cobrado − custos da UC − gestão − custos do dono, na proporção do
+  // arrendamento que coube ao cliente em cada usina. "m" é o calcMes do mês de referência.
+  function cobranca(m, x) {
+    const escolhidas = usinasDe(x), comUc = incluiUc(x);
+    const porUsina = new Map();
+    if (x.cliente_id) {
+      for (const row of m.ucs.filter(r => r.cliente_id === x.cliente_id)) {
+        for (const p of row.partes) {
+          if (escolhidas.length && !escolhidas.includes(p.usina_id)) continue;
+          const g = porUsina.get(p.usina_id) || { arr: 0, ger: 0 };
+          g.arr = r2(g.arr + p.arrendamento); g.ger = r2(g.ger + p.geradora); porUsina.set(p.usina_id, g);
+        }
+      }
+    } else for (const uid of escolhidas) { const u = m.usinas.find(y => y.usina_id === uid); if (u) porUsina.set(uid, { arr: u.arrendamento, ger: u.geradoraPagaPor === "cliente" ? u.valorGeradora : 0 }); }
+    let arr = 0, ger = 0, gest = 0, custos = 0, parcial = false;
+    const usinas = [], avisos = [];
+    for (const [uid, g] of porUsina) {
+      const u = m.usinas.find(y => y.usina_id === uid); if (!u) continue;
+      const parte = u.arrendamento ? g.arr / u.arrendamento : 0;
+      arr = r2(arr + g.arr); ger = r2(ger + g.ger);
+      gest = r2(gest + u.gestao * parte);
+      custos = r2(custos + (u.custosDono + u.geradoraDono) * parte);
+      if (u.faltam || u.avisos.length) { parcial = true; avisos.push(...u.avisos.map(a => `${u.usina.nome}: ${a}`)); }
+      usinas.push({ id: uid, nome: u.usina.nome, dono_id: u.dono_id, arr: g.arr, ger: g.ger });
+    }
+    const uc = comUc ? ger : 0, cobrar = r2(arr + uc);
+    return { arr, ger, uc, comUc, gest, custos, cobrar, repasse: Math.max(0, r2(cobrar - uc - gest - custos)), usinas, parcial, avisos };
+  }
+
+  // A nota da regra para o mês do card.
+  const notaDoMes = (notas, regra, comp) => (notas || []).find(x => x.regra_id === regra.id && x.status !== "cancelada"
+    && (x.referencia ? x.referencia === comp : x.competencia === motor.addMonths(comp, 1))) || null;
+  const marcaDe = (marcas, chave, comp, passo) => (marcas || []).find(x => x.chave === chave && x.competencia === comp && x.passo === passo) || null;
+
+  function montarCards(db, comp, extra) {
+    extra = extra || {};
+    const todas = extra.regras || db.nfRegras || [];
+    const regras = todas.filter(ativa);
+    const notas = extra.notas || db.notasFiscais || [];
+    const envios = extra.envios || [], marcas = extra.marcas || [];
+    const hoje = extra.hoje || new Date().toISOString().slice(0, 10);
+    const m = motor.calcMes(db, comp);
+    const usinas = new Map((db.usinas || []).map(u => [u.id, u]));
+    const clientes = new Map((db.clientes || []).map(c => [c.id, c]));
+    const nomeUs = id => (usinas.get(id) || {}).nome || id;
+
+    // Usinas ativas vinculadas a cada cliente pelas UCs (a mesma usina pode estar em mais de um cliente).
+    const ucs = new Map((db.ucs || []).map(u => [u.id, u]));
+    const doCliente = new Map();
+    for (const v of db.vinculos || []) {
+      const uc = ucs.get(v.uc_id), us = usinas.get(v.usina_id);
+      if (!uc || uc.ativa === 0 || !uc.cliente_id || !us || us.status === "inativa") continue;
+      if (!doCliente.has(uc.cliente_id)) doCliente.set(uc.cliente_id, new Set());
+      doCliente.get(uc.cliente_id).add(v.usina_id);
+    }
+
+    // 1) Cobranças pelas regras: mesmo cliente + mesmas usinas = um card. Regra sem usinas = todas as do cliente.
+    const grupos = new Map();
+    for (const r of regras) {
+      const proprias = usinasDe(r);
+      const ids = (proprias.length ? proprias : [...(doCliente.get(r.cliente_id) || [])]).slice().sort();
+      if (!ids.length) continue;
+      const chave = `cli:${r.cliente_id || "-"}|${ids.join("+")}`;
+      const g = grupos.get(chave) || { chave, cliente_id: r.cliente_id || null, usina_ids: ids, regras: [] };
+      g.regras.push(r); grupos.set(chave, g);
+    }
+    // 2) Clientes sem regra nenhuma (nem pausada), pelas UCs vinculadas. Regra pausada = não cobra pela P3 agora.
+    const comRegra = new Set(todas.map(r => r.cliente_id).filter(Boolean));
+    for (const [cli, set] of doCliente) {
+      if (comRegra.has(cli)) continue;
+      const ids = [...set].sort(), chave = `cli:${cli}|${ids.join("+")}`;
+      if (!grupos.has(chave)) grupos.set(chave, { chave, cliente_id: cli, usina_ids: ids, regras: [] });
+    }
+    // 3) Usinas ativas fora de qualquer cobrança: acompanhamento.
+    const cobertas = new Set([...grupos.values()].flatMap(g => g.usina_ids));
+    const acomp = (db.usinas || []).filter(u => u.status !== "inativa" && !cobertas.has(u.id))
+      .map(u => ({ chave: `us:${u.id}`, cliente_id: null, usina_ids: [u.id], regras: [], acompanhamento: true }));
+
+    return [...grupos.values(), ...acomp].map(g => {
+      const rows = m.usinas.filter(u => g.usina_ids.includes(u.usina_id));
+      const us = g.usina_ids.map(id => usinas.get(id)).filter(Boolean);
+      const cli = g.cliente_id ? clientes.get(g.cliente_id) || { id: g.cliente_id } : null;
+      const passos = [];
+
+      // 1 — faturas: UCs vinculadas e geradoras das usinas com fatura no mês.
+      const faltaFat = [];
+      for (const u of us) {
+        const row = rows.find(r => r.usina_id === u.id);
+        const vinc = (db.vinculos || []).filter(v => v.usina_id === u.id && ucs.get(v.uc_id) && ucs.get(v.uc_id).ativa !== 0);
+        const comFat = new Set((db.faturas || []).filter(f => f.competencia === comp).map(f => f.uc_id));
+        const ger = (db.ucs || []).filter(x => x.usina_geradora_id === u.id && x.ativa !== 0);
+        const falta = vinc.filter(v => !comFat.has(v.uc_id)).length + ger.filter(x => !comFat.has(x.id)).length;
+        if (falta || (!row && (vinc.length || ger.length))) faltaFat.push(`${u.nome}: ${falta || "todas"} fatura(s)`);
+      }
+      passos.push({ id: "faturas", rotulo: "Faturas Copel do mês", feito: !faltaFat.length, manual: false, prazo: null, detalhe: faltaFat.join(" · ") });
+
+      // 2 — arrendamento confirmado em cada usina.
+      const semArr = us.filter(u => {
+        const um = (db.usinaMes || []).find(x => x.usina_id === u.id && x.competencia === comp);
+        const temValor = um && um.arrendamento != null && um.arrendamento !== "";
+        if (!n(u.arrendamento_mensal)) return !temValor;
+        return !(temValor || (um && um.status && um.status !== "aberto"));
+      });
+      passos.push({ id: "arrendamento", rotulo: "Arrendamento do mês confirmado", feito: !semArr.length, manual: false, prazo: null, detalhe: semArr.map(u => u.nome).join(", ") });
+
+      // 3 — custos fixos do mês todos lançados.
+      const previstos = fin.gerarDoMes((db.custosFixos || []).filter(f => g.usina_ids.includes(f.usina_id)), db.custos || [], comp);
+      passos.push({ id: "custos", rotulo: "Custos do mês lançados", feito: !previstos.length, manual: false, prazo: null, detalhe: previstos.map(c => `${nomeUs(c.usina_id)}: ${c.descricao}`).join(" · ") });
+
+      const card = {
+        chave: g.chave, tipo: g.acompanhamento ? "acompanhamento" : "cobranca", cliente_id: g.cliente_id,
+        titulo: g.acompanhamento ? us.map(u => u.nome).join(" + ") : `${(cli && cli.nome) || "Cliente"} · ${us.map(u => u.nome).join(" + ")}`,
+        dono_ids: [...new Set(us.map(u => u.dono_id).filter(Boolean))], usina_ids: g.usina_ids, regras: g.regras, notas: [], usinas: rows, passos,
+        valores: { arrendamento: r2(rows.reduce((s, r) => s + r.arrendamento, 0)), gestao: r2(rows.reduce((s, r) => s + r.gestao, 0)), custos: r2(rows.reduce((s, r) => s + r.custosDono + r.geradoraDono, 0)), cobrar: 0, repasse: r2(rows.reduce((s, r) => s + r.liquidoDono, 0)) }
+      };
+
+      if (!g.acompanhamento) {
+        const base = g.regras.find(ehBoleto) || g.regras[0] || {};
+        const cob = cobranca(m, { cliente_id: g.cliente_id, usina_ids: g.usina_ids, incluir_uc: g.regras.length ? (incluiUc(base) ? 1 : 0) : 0, tipo: base.tipo });
+        card.valores = { arrendamento: cob.arr, gestao: cob.gest, custos: cob.custos, uc: cob.uc, cobrar: cob.cobrar, repasse: cob.repasse };
+        card.cobranca = cob;
+        card.calculado = { cobrar: cob.cobrar, repasse: cob.repasse };
+        card.divergente = false;
+
+        // 4 — emissão (só com regra): uma linha por regra, e o boleto da NF quando a regra pede.
+        if (g.regras.length) {
+          const itens = [];
+          let prazo = null;
+          for (const r of g.regras) {
+            const nota = notaDoMes(notas, r, comp);
+            if (nota) card.notas.push(nota);
+            const emissao = r.dia ? dia(nota ? nota.competencia : motor.addMonths(comp, 1), r.dia) : null;
+            if (!nota && emissao && (!prazo || emissao < prazo)) prazo = emissao;
+            itens.push({ rotulo: ehBoleto(r) ? "Boleto" : r.emitente === "dono" ? "NF do dono" : "NF da P3", feito: !!nota, regra_id: r.id });
+            if (Number(r.com_boleto)) itens.push({ rotulo: "Boleto da NF", feito: !!marcaDe(marcas, g.chave, comp, "boleto_nf"), manual: true, regra_id: r.id });
+          }
+          passos.push({ id: "emissao", rotulo: "NF / boleto emitido", feito: itens.every(i => i.feito), manual: false, prazo, itens, detalhe: "" });
+          // Com a nota lançada, valem os valores dela (os mesmos da tela de NFs); o cálculo de hoje fica ao lado.
+          if (card.notas.length === g.regras.length) card.valores.cobrar = r2(card.notas.reduce((s, x) => s + n(x.valor), 0));
+          const notasRep = card.notas.filter(x => Number((g.regras.find(r => r.id === x.regra_id) || {}).repasse) === 1);
+          if (notasRep.length) card.valores.repasse = r2(notasRep.reduce((s, x) => s + n(x.repasse_valor), 0));
+          card.divergente = Math.abs(card.valores.cobrar - card.calculado.cobrar) > 0.009 || Math.abs(card.valores.repasse - card.calculado.repasse) > 0.009;
+        }
+
+        // 5 — relatório/texto ao cliente.
+        const atraso = cli && cli.rel_atraso != null && cli.rel_atraso !== "" ? n(cli.rel_atraso) : 1;
+        if (atraso >= 0) {
+          const env = envios.find(e => e.tipo === "cliente" && e.cliente_id === g.cliente_id && e.referencia === comp);
+          passos.push({ id: "envio_cliente", rotulo: "Relatório e texto ao cliente", feito: !!env, manual: false, prazo: dia(motor.addMonths(comp, atraso), 5), detalhe: env ? `enviado ${env.enviado_em || ""}`.trim() : "" });
+        }
+
+        // 6 — cliente pagou (sempre à mão).
+        const pagou = marcaDe(marcas, g.chave, comp, "cliente_pagou");
+        passos.push({ id: "cliente_pagou", rotulo: "Cliente pagou", feito: !!pagou, manual: true, prazo: null, detalhe: pagou && pagou.feito_em ? `em ${pagou.feito_em}` : "" });
+
+        // 7 — repasse ao dono (quando a P3 recebe o arrendamento e repassa) + texto do dono.
+        const regrasRepasse = g.regras.filter(r => Number(r.repasse) === 1);
+        if (us.some(u => u.arrendamento_recebe === "p3") && (regrasRepasse.length || !g.regras.length)) {
+          const manual = !regrasRepasse.length;
+          const repassado = manual ? !!marcaDe(marcas, g.chave, comp, "repasse")
+            : regrasRepasse.every(r => { const x = notaDoMes(notas, r, comp); return x && x.repasse_status === "pago"; });
+          const textoEnviado = card.dono_ids.every(d => envios.some(e => e.tipo === "dono" && e.dono_id === d && e.referencia === comp));
+          passos.push({ id: "repasse", rotulo: "Repasse ao dono e texto", feito: repassado && textoEnviado, manual, prazo: null, repassado, textoEnviado, detalhe: "" });
+        }
+      }
+
+      for (const p of passos) p.atrasado = !p.feito && !!p.prazo && p.prazo < hoje;
+      card.total = passos.length;
+      card.feitos = passos.filter(p => p.feito).length;
+      card.estado = card.feitos === card.total ? "fechado" : passos.some(p => p.atrasado) ? "atrasado" : "falta";
+      return card;
+    });
+  }
+
+  // O que falta em todos os cards, por prazo (sem prazo no fim).
+  function pendencias(cards) {
+    return cards.flatMap(c => c.passos.filter(p => !p.feito).map(p => ({ chave: c.chave, rotulo: `${c.titulo} · ${p.rotulo}`, passo: p.id, prazo: p.prazo || null, atrasado: !!p.atrasado })))
+      .sort((a, b) => (a.prazo || "9999").localeCompare(b.prazo || "9999"));
+  }
+
+  // ───────── textos ─────────
+  const brl = (v, idioma) => {
+    const s = Math.abs(n(v)).toFixed(2).split(".");
+    const mil = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, idioma === "en" ? "," : ".");
+    return `${n(v) < 0 ? "−" : ""}R$ ${mil}${idioma === "en" ? "." : ","}${s[1]}`;
+  };
+  const MES_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const mesNome = (comp, idioma) => idioma === "en" ? `${MES_EN[Number(comp.slice(5)) - 1]} ${comp.slice(0, 4)}` : motor.monthLong(comp);
+  const dataBr = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "";
+  const T = {
+    pt: { resumo: "Resumo do repasse", lease: "Arrendamento", fee: "Administração", land: "Arrendamento do terreno", tax: "Imposto da NF", ger: "Fatura da UC geradora", net: "Valor a repassar", tot: "Total" },
+    en: { resumo: "Transfer summary", lease: "Plant lease", fee: "Management fee", land: "Land lease", tax: "Invoice tax", ger: "Generator unit bill", net: "Net transfer", tot: "Total" }
+  };
+  const nomeCusto = (d, t) => /^arrendamento$|terreno/i.test(d) ? t.land : /imposto da nf/i.test(d) ? `${t.tax}${(d.match(/\(([\d.,]+%)\)/) || [])[1] ? ` (${d.match(/\(([\d.,]+%)\)/)[1]})` : ""}` : d;
+
+  // Linhas da cobrança do mês, para ir junto com o texto do relatório do cliente (português).
+  function textoCobranca(card) {
+    const cob = card.cobranca || { usinas: [], uc: 0, cobrar: card.valores.cobrar };
+    const em = card.passos.find(p => p.id === "emissao");
+    const venc = (card.notas[0] && card.notas[0].vencimento) || (em && em.prazo) || null;
+    return [
+      `🧾 *Cobrança de ${mesNome(card.usinas[0] ? card.usinas[0].competencia : "", "pt")}*`,
+      ...cob.usinas.map(u => `• Arrendamento ${u.nome}: ${brl(u.arr)}`),
+      ...(cob.uc ? [`• Custos das UCs geradoras: ${brl(cob.uc)}`] : []),
+      `*Total: ${brl(cob.cobrar)}*${venc ? ` · vencimento ${dataBr(venc)}` : ""}`
+    ].join("\n");
+  }
+
+  // Resumo do repasse ao dono, por usina, no idioma dele: arrendamento − administração − cada custo = repasse.
+  // Mesmos números da cobrança (parte do arrendamento que coube a este cliente em cada usina).
+  function textoDono(card, db, idioma) {
+    const lg = idioma === "en" ? "en" : "pt", t = T[lg];
+    const donos = new Map((db.donos || []).map(d => [d.id, d]));
+    const cob = card.cobranca;
+    const linhas = [`*${card.dono_ids.map(d => (donos.get(d) || {}).nome || "").filter(Boolean).join(" / ")} — ${t.resumo} · ${mesNome(card.usinas[0] ? card.usinas[0].competencia : "", lg)}*`, ""];
+    for (const row of card.usinas) {
+      const parteCob = cob ? cob.usinas.find(u => u.id === row.usina_id) : null;
+      const parte = cob ? (row.arrendamento ? (parteCob ? parteCob.arr : 0) / row.arrendamento : 0) : 1;
+      linhas.push(`*${row.usina.nome}*`);
+      linhas.push(`${t.lease}: ${brl(r2(row.arrendamento * parte), lg)}`);
+      if (row.gestao) linhas.push(`${t.fee}: −${brl(r2(row.gestao * parte), lg)}`);
+      for (const c of row.custos) linhas.push(`${nomeCusto(c.descricao, t)}: −${brl(r2(c.valor * parte), lg)}`);
+      if (row.geradoraDono) linhas.push(`${t.ger}: −${brl(r2(row.geradoraDono * parte), lg)}`);
+      linhas.push("");
+    }
+    linhas.push(`*${t.net}: ${brl(card.valores.repasse, lg)}*`);
+    return linhas.join("\n");
+  }
+
+  // Valor digitado no card: aceita "3613.50", "3.613,50" e "3613,5". Vazio = valor do contrato; usina de
+  // arrendamento variável (contrato 0) exige o valor.
+  function lerArrendamento(txt, usina) {
+    const s = String(txt == null ? "" : txt).trim();
+    if (s === "") {
+      if (!n(usina && usina.arrendamento_mensal)) throw new Error("Informe o valor do arrendamento deste mês (contrato variável).");
+      return n(usina.arrendamento_mensal);
+    }
+    const v = Number(/,/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s);
+    if (!Number.isFinite(v) || v < 0) throw new Error("Valor inválido.");
+    return r2(v);
+  }
+
+  return { lerArrendamento, cobranca, montarCards, pendencias, notaDoMes, textoCobranca, textoDono };
+});

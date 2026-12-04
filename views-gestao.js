@@ -302,6 +302,7 @@
   }
 
   P3.register("painel", { render: painel });
+  P3.editarFechamento = editarFechamento;
   P3.register("fechamento", { render: fechamento });
   P3.register("relatorios", { render: relatorios });
   P3.register("auditoria", { render: auditoria });

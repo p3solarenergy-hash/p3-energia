@@ -614,6 +614,45 @@ function resumo(db, tipo, q) {
   return null;
 }
 
-window.P3_RELATORIOS = { render, nomeArquivo, projecao, resumo };
+// Texto para mandar junto com o PDF do extrato do cliente no WhatsApp. Mesmos números do relatório.
+function textoWhats(db, q) {
+  const cli = (db.clientes || []).find(c => c.id === q.cliente_id);
+  if (!cli) throw new Error("Cliente não encontrado.");
+  const ucs = ms => ms.flatMap(m => m.ucs);
+  const per = ucs(motor.calcPeriodo(db, q.de, q.ate, { cliente_id: cli.id }).meses);
+  if (!sum(per, u => u.faturas.length)) throw new Error(`Nenhuma fatura de ${cli.nome} em ${periodo(q.de, q.ate)}.`);
+  const ucIds = new Set((db.ucs || []).filter(u => u.cliente_id === cli.id).map(u => u.id));
+  const ano = q.ate.slice(0, 4);
+  const iniAno = `${ano}-01`;
+  const primeira = (db.faturas || []).filter(f => ucIds.has(f.uc_id) && f.competencia).map(f => f.competencia).sort()[0];
+  const doAno = primeira && primeira <= q.ate ? ucs(motor.calcPeriodo(db, primeira > iniAno ? primeira : iniAno, q.ate, { cliente_id: cli.id }).meses) : [];
+  const n0 = v => Math.round(Number(v) || 0).toLocaleString("pt-BR");
+  const sem = sum(per, u => u.semUsina), eco = sum(per, u => u.economia);
+  const mesTxt = mk => motor.monthLong(mk).replace(" de ", "/");
+  const ref = q.de === q.ate ? mesTxt(q.ate) : `${mesTxt(q.de)} a ${mesTxt(q.ate)}`;
+  // Pessoa física: só o primeiro nome. Empresa ou condomínio (CNPJ, palavra típica ou nome em maiúsculas): o nome inteiro.
+  const primeiro = String(cli.nome || "").trim().split(/\s+/)[0] || "";
+  const pj = String(cli.documento || "").replace(/\D/g, "").length === 14
+    || /\b(ltda|eireli|s\/?a|me|epp|condom[ií]nio|associa[çc][ãa]o|igreja|cooperativa|empresa|com[ée]rcio|ind[úu]stria|revestimentos|agr[íi]cola|transportes|servi[çc]os)\b/i.test(cli.nome || "")
+    || (primeiro.length > 1 && primeiro === primeiro.toUpperCase() && /[A-Z]/.test(primeiro));
+  const nome = pj ? cli.nome : primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase();
+  return [
+    `Olá${nome ? `, ${nome}` : ""}! Tudo bem? ☀️`, "",
+    `Segue em anexo o seu *Relatório de Economia* referente a *${ref}*, gerado pela *P3 Energy*.`, "",
+    `📊 *Resumo ${q.de === q.ate ? "do mês" : "do período"}*`,
+    `⚡ Consumo ${ucIds.size > 1 ? "das unidades" : "da unidade"}: *${n0(sum(per, u => u.consumoKwh))} kWh*`,
+    `🔋 Créditos compensados: *${n0(sum(per, u => u.compensadoKwh))} kWh*`,
+    `🧾 Custo sem usina (Copel projetado): ${brl(sem)}`,
+    `💡 Custo com usina + arrendamento: ${brl(sum(per, u => u.custoTotal))}`,
+    `✅ *Economia ${q.de === q.ate ? "no mês" : "no período"}: ${brl(eco)} (${pct(sem ? eco / sem : 0)})*`, "",
+    `📈 *Acumulado em ${ano}*`,
+    `💰 Economia total: *${brl(sum(doAno, u => u.economia))}*`,
+    `🔋 Créditos compensados: *${n0(sum(doAno, u => u.compensadoKwh))} kWh*`, "",
+    `Qualquer dúvida, estou à disposição!`, "",
+    `Abraço,`, `Equipe P3 Energy`
+  ].join("\n");
+}
+
+window.P3_RELATORIOS = { render, nomeArquivo, projecao, resumo, textoWhats };
 
 })();

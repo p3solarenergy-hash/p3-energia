@@ -119,5 +119,6 @@
   }
 
   window.P3_ENVIOS = { carregar, situacao, marcar, pendentes, linhas, aviso };
+  window.P3.envios = { marcar };
   window.P3.register("envios", { render });
 })();
