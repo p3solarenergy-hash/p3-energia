@@ -223,12 +223,28 @@
     $$("[data-nf]", main).forEach(tr => tr.onclick = e => { if (e.target.closest("[data-arq]")) return; editarNf(main, dados.notas.find(x => x.id === tr.dataset.nf)); });
     $$("[data-arq]", main).forEach(b => b.onclick = e => { e.stopPropagation(); window.P3_COMPROVANTE.abrirAnexo(b.dataset.arq); });
     $$("[data-repassei]", main).forEach(b => b.onclick = async () => {
-      try { await api(`notas_fiscais/${encodeURIComponent(b.dataset.repassei)}`, { method: "PUT", body: { repasse_status: "pago", repasse_em: hojeIso() } }); await recarregar(main); toast("Repasse marcado.", "ok"); }
+      try {
+        const x = dados.notas.find(y => y.id === b.dataset.repassei), dia = hojeIso();
+        await api(`notas_fiscais/${encodeURIComponent(b.dataset.repassei)}`, { method: "PUT", body: { repasse_status: "pago", repasse_em: dia } });
+        const q = x ? await quitarReembolsos(x, dia) : 0;
+        await recarregar(main); toast("Repasse marcado." + avisoQuitados(q), "ok");
+      }
       catch (e) { toast(e.message, "bad"); }
     });
     $("#nfFAlvo").onchange = e => { filtro.alvo = e.target.value; desenhar(main); };
     $("#nfFAno").onchange = e => { filtro.ano = e.target.value; desenhar(main); };
   }
+  // Repasse feito pelo boleto: os custos do dono já saíram do repasse, então os reembolsos à P3 desses custos
+  // (usinas do boleto, mês de referência, já pagos pela P3) ficam quitados na mesma data. Devolve quantos marcou.
+  async function quitarReembolsos(x, data) {
+    if (!ehBoleto(x) || !(n(x.custos_valor) > 0)) return 0;
+    const ids = usinasDe(x), comp = x.referencia || x.competencia;
+    const lista = (db().custos || []).filter(c => ids.includes(c.usina_id) && c.competencia === comp && c.reembolso === "dono" && window.P3_FINANCEIRO.reembolsoPendente(c));
+    for (const c of lista) await window.P3.save("custos", { reembolso_status: "recebido", reembolsado_em: data }, c.id);
+    if (lista.length) await window.P3.load();
+    return lista.length;
+  }
+  const avisoQuitados = q => q ? ` ${q} reembolso(s) do dono marcado(s) como recebido(s).` : "";
   async function recarregar(main) { dados.carregado = false; await carregar(); desenhar(main); }
   function donosDe(x) {
     const ids = usinasDe(x).length ? usinasDe(x).map(u => (db().by.usinas.get(u) || {}).dono_id)
@@ -295,7 +311,9 @@
           const r = await api("anexo", { method: "POST", raw: true, body: arquivo, headers: { "X-Nome": encodeURIComponent(arquivo.name || "documento"), "X-Usina": f.usina_id || f.cliente_id } });
           f.arquivo = r.caminho;
         }
-        return x.id ? api(`notas_fiscais/${encodeURIComponent(x.id)}`, { method: "PUT", body: f }) : api("notas_fiscais", { method: "POST", body: f });
+        const r = await (x.id ? api(`notas_fiscais/${encodeURIComponent(x.id)}`, { method: "PUT", body: f }) : api("notas_fiscais", { method: "POST", body: f }));
+        if (f.repasse_status === "pago" && x.repasse_status !== "pago") { const q = await quitarReembolsos({ ...x, ...f }, f.repasse_em); if (q) toast(avisoQuitados(q).trim(), "ok"); }
+        return r;
       }
     });
     const bgs = document.querySelectorAll(".modal-bg"), bg = bgs[bgs.length - 1];

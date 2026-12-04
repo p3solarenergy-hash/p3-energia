@@ -67,7 +67,7 @@
       <label class="f">Gestão valor fixo (R$)<input name="gestao_valor" inputmode="decimal" value="${esc(v.gestao_valor ?? "")}"></label>
       <label class="f">Rateio do arrendamento<select name="rateio_modo">${opts([["kwh", "Pelos kWh que cada UC recebeu"], ["percentual", "Pelo % do vínculo"]], v.rateio_modo)}</select></label>
       <label class="f">Fatura da UC geradora<select name="geradora_paga_por">${opts([["cliente", "Paga pelo cliente (entra no custo dele)"], ["dono", "Paga pelo dono (sai do líquido)"], ["p3", "Paga pela P3"]], v.geradora_paga_por)}</select></label>
-      <label class="f">Quem recebe o arrendamento<select name="arrendamento_recebe">${opts([["dono", "Direto o dono"], ["p3", "A P3 (depois repassa ao dono)"]], v.arrendamento_recebe || "dono")}</select></label>
+      <label class="f">Quem recebe o arrendamento<select name="arrendamento_recebe">${opts([["dono", "Direto o dono"], ["p3", "A P3 (depois repassa ao dono)"], ["dividido", "Dividido: o dono recebe a parte dele e a P3 recebe a gestão direto do cliente"]], v.arrendamento_recebe || "dono")}</select></label>
       <label class="f">Início da operação<input type="month" name="inicio_operacao" value="${esc(v.inicio_operacao || "")}"><small>a partir daqui o arrendamento contratual entra todo mês</small></label>
       <label class="f">Fim da operação<input type="month" name="fim_operacao" value="${esc(v.fim_operacao || "")}"></label>
       <label class="f">Situação<select name="status">${opts([["ativa", "Ativa"], ["inativa", "Inativa"]], v.status)}</select></label>
