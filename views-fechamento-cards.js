@@ -12,8 +12,8 @@
   const ORDEM = { atrasado: 0, falta: 1, fechado: 2 };
 
   async function carregar() {
-    const [regras, notas, envios, marcas] = await Promise.all(["nf_regras", "notas_fiscais", "envios", "fechamento_marcas"].map(t => api(t)));
-    Object.assign(extra, { regras, notas, envios, marcas });
+    const [regras, notas, envios, marcas, lotes, movs] = await Promise.all(["nf_regras", "notas_fiscais", "envios", "fechamento_marcas", "creditos_lotes", "creditos_mov"].map(t => api(t)));
+    Object.assign(extra, { regras, notas, envios, marcas, creditos: { lotes, movs } });
   }
   const cardsDo = comp => FC.montarCards(db(), comp, { ...extra, hoje: hojeIso() });
 
@@ -72,6 +72,13 @@
     const D = db();
     const linhaUsina = row => {
       const us = row.usina, um = D.usinaMes.find(x => x.usina_id === us.id && x.competencia === comp) || {};
+      // Usina com lote em Créditos arrendados (Garcia): o valor vem de lá, calibrado pelos kWh da fatura.
+      if (c.creditos && us.id in c.creditos) {
+        const cr = c.creditos[us.id];
+        return `<div class="linha-cat" style="align-items:center;gap:8px"><span><b>${esc(us.nome)}</b><small style="display:block" class="muted">pelos kWh dos Créditos arrendados</small></span>
+        <span class="inline" style="gap:6px">${cr ? `<span class="right"><b>${fmt.brl(cr.valor)}</b><small style="display:block" class="muted">${fmt.num(cr.kwh, 0)} kWh${cr.pago ? ` · pago ${fmt.data(cr.pago)}` : " · a pagar"}</small></span>` : `<span class="muted" style="font-size:12.5px">mês não lançado</span>`}
+        <a class="btn ghost sm" href="#/creditos" title="Abrir Créditos arrendados">Créditos</a></span></div>`;
+      }
       const parte = c.cobranca ? (c.cobranca.usinas.find(u => u.id === us.id) || {}).arr : row.arrendamento;
       return `<div class="linha-cat" style="align-items:center;gap:8px"><span><b>${esc(us.nome)}</b><small style="display:block" class="muted">${n(us.arrendamento_mensal) ? `contrato ${fmt.brl(us.arrendamento_mensal)}` : "valor variável"}${parte != null && c.cobranca && parte !== row.arrendamento ? ` · parte deste cliente ${fmt.brl(parte)}` : ""}</small></span>
         <span class="inline" style="gap:6px"><input data-arr="${esc(us.id)}" inputmode="decimal" style="width:110px;text-align:right" value="${um.arrendamento != null && um.arrendamento !== "" ? esc(fmt.num(um.arrendamento, 2)) : ""}" placeholder="${esc(fmt.num(us.arrendamento_mensal || 0, 2))}" aria-label="Arrendamento de ${esc(us.nome)}">
@@ -91,7 +98,10 @@
       ${c.tipo === "cobranca" ? `<div class="kpis fc-kpis" style="margin:6px 0 10px;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
         <div class="kpi"><small>Cobrar do cliente</small><b>${fmt.brl(c.valores.cobrar)}</b></div>
         <div class="kpi"><small>Gestão P3</small><b>${fmt.brl(c.valores.gestao)}</b></div>
-        <div class="kpi lead"><small>Ao dono</small><b>${fmt.brl(c.valores.repasse)}</b></div></div>${c.divergente ? `<p class="muted" style="margin:-4px 0 10px;font-size:12.5px">⚠ Valores da nota lançada. Pelo cálculo de hoje seria cobrar ${fmt.brl(c.calculado.cobrar)} e repassar ${fmt.brl(c.calculado.repasse)}: confira a nota.</p>` : ""}` : ""}
+        <div class="kpi lead"><small>Ao dono</small><b>${fmt.brl(c.valores.repasse)}</b></div></div>${c.divergente ? `<p class="muted" style="margin:-4px 0 10px;font-size:12.5px">⚠ ${[
+          Math.abs(c.valores.cobrar - c.calculado.cobrar) > 0.009 ? `A cobrança é a da nota (${fmt.brl(c.valores.cobrar)}); pelo cálculo de hoje seria ${fmt.brl(c.calculado.cobrar)}.` : "",
+          c.notaRepasse != null && Math.abs(c.valores.repasse - c.notaRepasse) > 0.009 ? `A nota dizia repassar ${fmt.brl(c.notaRepasse)}; com os custos lançados depois, são ${fmt.brl(c.valores.repasse)}. Ao marcar repassado, a nota é atualizada.` : ""
+        ].filter(Boolean).join(" ")}</p>` : ""}` : ""}
       <b style="font-size:12.5px" class="muted">ARRENDAMENTO DO MÊS</b>
       ${c.usinas.map(linhaUsina).join("")}${usinasSemMov.map(id => linhaUsina({ usina: db().by.usinas.get(id), arrendamento: 0 })).join("")}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b style="font-size:12.5px" class="muted">CUSTOS</b>
@@ -121,7 +131,7 @@
     if (p.id === "repasse") {
       const nota = c.notas.find(x => Number((c.regras.find(r => r.id === x.regra_id) || {}).repasse) === 1);
       const rep = p.manual ? marcaBtn(c, "repasse", `Repasse feito · ${fmt.brl(c.valores.repasse)}`)
-        : nota ? (nota.repasse_status === "pago" ? `<span class="muted" style="font-size:12.5px">repassado ${fmt.data(nota.repasse_em)}</span>` : `<button class="btn sm primary" data-repassei="${esc(nota.id)}">Marcar repassado · ${fmt.brl(nota.repasse_valor)}</button>`)
+        : nota ? (nota.repasse_status === "pago" ? `<span class="muted" style="font-size:12.5px">repassado ${fmt.data(nota.repasse_em)}</span>` : `<button class="btn sm primary" data-repassei="${esc(nota.id)}" data-chave="${k}">Marcar repassado · ${fmt.brl(c.valores.repasse)}</button>`)
         : `<span class="muted" style="font-size:12.5px">lance o boleto/NF primeiro</span>`;
       return rep + `<button class="btn sm${p.textoEnviado ? " ghost" : ""}" data-txtdono="${k}">${p.textoEnviado ? "Ver texto do dono" : "Texto do dono"}</button>`;
     }
@@ -164,9 +174,12 @@
     }));
     $$("[data-vernf]", main).forEach(b => b.onclick = tentar(async () => { await window.P3.notas.editarNf(main, extra.notas.find(x => x.id === b.dataset.vernf)); }));
     $$("[data-repassei]", main).forEach(b => b.onclick = tentar(async () => {
-      const nota = extra.notas.find(x => x.id === b.dataset.repassei), dia = hojeIso();
-      await api(`notas_fiscais/${encodeURIComponent(nota.id)}`, { method: "PUT", body: { repasse_status: "pago", repasse_em: dia } });
-      const q = await window.P3.notas.quitarReembolsos(nota, dia);
+      const nota = extra.notas.find(x => x.id === b.dataset.repassei), dia = hojeIso(), c = achar(b.dataset.chave);
+      // Uma nota de repasse no card: grava o valor de hoje (com os custos lançados depois do boleto).
+      const umaSo = c && c.notas.filter(x => Number((c.regras.find(r => r.id === x.regra_id) || {}).repasse) === 1).length === 1;
+      const body = { repasse_status: "pago", repasse_em: dia, ...(umaSo ? { repasse_valor: c.valores.repasse, custos_valor: c.custosRepasse } : {}) };
+      await api(`notas_fiscais/${encodeURIComponent(nota.id)}`, { method: "PUT", body });
+      const q = await window.P3.notas.quitarReembolsos({ ...nota, ...body }, dia);
       toast(`Repasse marcado.${q ? ` ${q} reembolso(s) do dono marcado(s) como recebido(s).` : ""}`, "ok"); await atualizar();
     }));
     $$("[data-marcar]", main).forEach(b => b.onclick = tentar(async () => {
