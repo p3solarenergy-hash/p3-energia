@@ -61,7 +61,8 @@
 
   function montarCards(db, comp, extra) {
     extra = extra || {};
-    const regras = (extra.regras || db.nfRegras || []).filter(ativa);
+    const todas = extra.regras || db.nfRegras || [];
+    const regras = todas.filter(ativa);
     const notas = extra.notas || db.notasFiscais || [];
     const envios = extra.envios || [], marcas = extra.marcas || [];
     const hoje = extra.hoje || new Date().toISOString().slice(0, 10);
@@ -70,26 +71,30 @@
     const clientes = new Map((db.clientes || []).map(c => [c.id, c]));
     const nomeUs = id => (usinas.get(id) || {}).nome || id;
 
-    // 1) Cobranças pelas regras: mesmo cliente + mesmas usinas = um card.
+    // Usinas ativas vinculadas a cada cliente pelas UCs (a mesma usina pode estar em mais de um cliente).
+    const ucs = new Map((db.ucs || []).map(u => [u.id, u]));
+    const doCliente = new Map();
+    for (const v of db.vinculos || []) {
+      const uc = ucs.get(v.uc_id), us = usinas.get(v.usina_id);
+      if (!uc || uc.ativa === 0 || !uc.cliente_id || !us || us.status === "inativa") continue;
+      if (!doCliente.has(uc.cliente_id)) doCliente.set(uc.cliente_id, new Set());
+      doCliente.get(uc.cliente_id).add(v.usina_id);
+    }
+
+    // 1) Cobranças pelas regras: mesmo cliente + mesmas usinas = um card. Regra sem usinas = todas as do cliente.
     const grupos = new Map();
     for (const r of regras) {
-      const ids = usinasDe(r).slice().sort();
+      const proprias = usinasDe(r);
+      const ids = (proprias.length ? proprias : [...(doCliente.get(r.cliente_id) || [])]).slice().sort();
       if (!ids.length) continue;
       const chave = `cli:${r.cliente_id || "-"}|${ids.join("+")}`;
       const g = grupos.get(chave) || { chave, cliente_id: r.cliente_id || null, usina_ids: ids, regras: [] };
       g.regras.push(r); grupos.set(chave, g);
     }
-    // 2) Clientes sem regra nenhuma, pelas UCs vinculadas (a mesma usina pode estar em mais de um cliente).
-    const comRegra = new Set(regras.map(r => r.cliente_id).filter(Boolean));
-    const ucs = new Map((db.ucs || []).map(u => [u.id, u]));
-    const semRegra = new Map();
-    for (const v of db.vinculos || []) {
-      const uc = ucs.get(v.uc_id), us = usinas.get(v.usina_id);
-      if (!uc || uc.ativa === 0 || !uc.cliente_id || comRegra.has(uc.cliente_id) || !us || us.status === "inativa") continue;
-      if (!semRegra.has(uc.cliente_id)) semRegra.set(uc.cliente_id, new Set());
-      semRegra.get(uc.cliente_id).add(v.usina_id);
-    }
-    for (const [cli, set] of semRegra) {
+    // 2) Clientes sem regra nenhuma (nem pausada), pelas UCs vinculadas. Regra pausada = não cobra pela P3 agora.
+    const comRegra = new Set(todas.map(r => r.cliente_id).filter(Boolean));
+    for (const [cli, set] of doCliente) {
+      if (comRegra.has(cli)) continue;
       const ids = [...set].sort(), chave = `cli:${cli}|${ids.join("+")}`;
       if (!grupos.has(chave)) grupos.set(chave, { chave, cliente_id: cli, usina_ids: ids, regras: [] });
     }
@@ -141,6 +146,8 @@
         const cob = cobranca(m, { cliente_id: g.cliente_id, usina_ids: g.usina_ids, incluir_uc: g.regras.length ? (incluiUc(base) ? 1 : 0) : 0, tipo: base.tipo });
         card.valores = { arrendamento: cob.arr, gestao: cob.gest, custos: cob.custos, uc: cob.uc, cobrar: cob.cobrar, repasse: cob.repasse };
         card.cobranca = cob;
+        card.calculado = { cobrar: cob.cobrar, repasse: cob.repasse };
+        card.divergente = false;
 
         // 4 — emissão (só com regra): uma linha por regra, e o boleto da NF quando a regra pede.
         if (g.regras.length) {
@@ -155,6 +162,11 @@
             if (Number(r.com_boleto)) itens.push({ rotulo: "Boleto da NF", feito: !!marcaDe(marcas, g.chave, comp, "boleto_nf"), manual: true, regra_id: r.id });
           }
           passos.push({ id: "emissao", rotulo: "NF / boleto emitido", feito: itens.every(i => i.feito), manual: false, prazo, itens, detalhe: "" });
+          // Com a nota lançada, valem os valores dela (os mesmos da tela de NFs); o cálculo de hoje fica ao lado.
+          if (card.notas.length === g.regras.length) card.valores.cobrar = r2(card.notas.reduce((s, x) => s + n(x.valor), 0));
+          const notasRep = card.notas.filter(x => Number((g.regras.find(r => r.id === x.regra_id) || {}).repasse) === 1);
+          if (notasRep.length) card.valores.repasse = r2(notasRep.reduce((s, x) => s + n(x.repasse_valor), 0));
+          card.divergente = Math.abs(card.valores.cobrar - card.calculado.cobrar) > 0.009 || Math.abs(card.valores.repasse - card.calculado.repasse) > 0.009;
         }
 
         // 5 — relatório/texto ao cliente.
@@ -242,5 +254,18 @@
     return linhas.join("\n");
   }
 
-  return { cobranca, montarCards, pendencias, notaDoMes, textoCobranca, textoDono };
+  // Valor digitado no card: aceita "3613.50", "3.613,50" e "3613,5". Vazio = valor do contrato; usina de
+  // arrendamento variável (contrato 0) exige o valor.
+  function lerArrendamento(txt, usina) {
+    const s = String(txt == null ? "" : txt).trim();
+    if (s === "") {
+      if (!n(usina && usina.arrendamento_mensal)) throw new Error("Informe o valor do arrendamento deste mês (contrato variável).");
+      return n(usina.arrendamento_mensal);
+    }
+    const v = Number(/,/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s);
+    if (!Number.isFinite(v) || v < 0) throw new Error("Valor inválido.");
+    return r2(v);
+  }
+
+  return { lerArrendamento, cobranca, montarCards, pendencias, notaDoMes, textoCobranca, textoDono };
 });

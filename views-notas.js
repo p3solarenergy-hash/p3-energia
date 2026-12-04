@@ -242,6 +242,7 @@
   const marcadas = bg => $$("[data-us]", bg).filter(i => i.checked).map(i => i.dataset.us);
 
   async function editarNf(main, orig) {
+    if (!dados.carregado) await carregar();
     const x = { tipo: "nf", status: "emitida", emitente: "p3", competencia: hojeIso().slice(0, 7), ...orig };
     if (x.incluir_uc == null) x.incluir_uc = ehBoleto(x) ? 1 : 0;
     if (!x.referencia) x.referencia = M.addMonths(x.competencia, -1);

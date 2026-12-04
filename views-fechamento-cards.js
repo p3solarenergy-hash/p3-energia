@@ -90,7 +90,7 @@
       ${c.tipo === "cobranca" ? `<div class="kpis" style="margin:6px 0 10px;grid-template-columns:repeat(3,1fr)">
         <div class="kpi"><small>Cobrar do cliente</small><b>${fmt.brl(c.valores.cobrar)}</b></div>
         <div class="kpi"><small>Gestão P3</small><b>${fmt.brl(c.valores.gestao)}</b></div>
-        <div class="kpi lead"><small>Ao dono</small><b>${fmt.brl(c.valores.repasse)}</b></div></div>` : ""}
+        <div class="kpi lead"><small>Ao dono</small><b>${fmt.brl(c.valores.repasse)}</b></div></div>${c.divergente ? `<p class="muted" style="margin:-4px 0 10px;font-size:12.5px">⚠ Valores da nota lançada. Pelo cálculo de hoje seria cobrar ${fmt.brl(c.calculado.cobrar)} e repassar ${fmt.brl(c.calculado.repasse)}: confira a nota.</p>` : ""}` : ""}
       <b style="font-size:12.5px" class="muted">ARRENDAMENTO DO MÊS</b>
       ${c.usinas.map(linhaUsina).join("")}${usinasSemMov.map(id => linhaUsina({ usina: db().by.usinas.get(id), arrendamento: 0 })).join("")}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b style="font-size:12.5px" class="muted">CUSTOS</b>
@@ -126,7 +126,7 @@
   function marcaBtn(c, passo, rotulo) {
     const m = extra.marcas.find(x => x.chave === c.chave && x.competencia === ui.comp && x.passo === passo);
     return m ? `<button class="btn ghost sm" data-desmarcar="${esc(m.id)}" title="Desfazer">✓ ${esc(rotulo)}${m.feito_em ? ` · ${fmt.data(m.feito_em)}` : ""}</button>`
-      : `<button class="btn sm" data-marcar="${esc(c.chave)}|${esc(passo)}">${esc(rotulo)}</button>`;
+      : `<button class="btn sm" data-marcar="${esc(passo)}" data-chave="${esc(c.chave)}">${esc(rotulo)}</button>`;
   }
 
   async function textoModal(titulo, texto, rotuloMarcar, marcar) {
@@ -145,10 +145,8 @@
     $("#fcComp").onchange = e => { ui.comp = e.target.value; desenhar(main); };
     $$("[data-ir]", main).forEach(tr => tr.onclick = () => { const el = $(`#fc-${tr.dataset.ir.replace(/[^\w-]/g, "_")}`); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); });
     $$("[data-arrok]", main).forEach(b => b.onclick = tentar(async () => {
-      const id = b.dataset.arrok, us = db().by.usinas.get(id), campo = $(`[data-arr="${id}"]`, main);
-      const txt = String(campo.value || "").trim();
-      const valor = txt === "" ? n(us.arrendamento_mensal) : Number(txt.replace(/\./g, "").replace(",", "."));
-      if (!Number.isFinite(valor)) throw new Error("Valor inválido.");
+      const id = b.dataset.arrok, us = db().by.usinas.get(id), campo = b.parentElement.querySelector("[data-arr]");
+      const valor = FC.lerArrendamento(campo.value, us);
       await api("fechamento", { method: "PUT", body: { usina_id: id, competencia: comp, arrendamento: valor } });
       toast(`Arrendamento de ${us.nome} gravado: ${fmt.brl(valor)}.`, "ok"); await atualizar();
     }));
@@ -168,8 +166,9 @@
       toast(`Repasse marcado.${q ? ` ${q} reembolso(s) do dono marcado(s) como recebido(s).` : ""}`, "ok"); await atualizar();
     }));
     $$("[data-marcar]", main).forEach(b => b.onclick = tentar(async () => {
-      const [chave, passo] = b.dataset.marcar.split("|");
+      const chave = b.dataset.chave, passo = b.dataset.marcar;
       const c = achar(chave);
+      if (!c) throw new Error("Card não encontrado; recarregue a página.");
       await api("fechamento_marcas", { method: "POST", body: { chave, competencia: comp, passo, feito_em: hojeIso(), valor: passo === "repasse" ? c.valores.repasse : passo === "cliente_pagou" ? c.valores.cobrar : null } });
       toast("Marcado.", "ok"); await atualizar();
     }));
