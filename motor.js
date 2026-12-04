@@ -138,6 +138,10 @@
     return ids.length === 1 && ids[0] === usinaId;
   };
   function custoNf(db, usinaId, comp, arrendamento) {
+    // Quando o dono recebe o arrendamento (ou o cliente paga a gestão direto à P3, "dividido"), a NF da P3 é só da
+    // gestão: o imposto é da P3, não sai do dono.
+    const us = (db.usinas || []).find(u => u.id === usinaId);
+    if (us && ["dono", "dividido"].includes(us.arrendamento_recebe)) return [];
     const nf = (db.notasFiscais || []).filter(x => x.competencia === comp && x.emitente === "p3" && x.tipo !== "boleto" && n(x.custo_pct) > 0 && x.repasse_valor != null && x.status !== "cancelada" && daUsina(x, usinaId));
     if (nf.length) return nf.map(x => ({ descricao: `Imposto da NF da P3 (${n(x.custo_pct)}%)`, valor: r2(n(x.valor) * n(x.custo_pct) / 100), origem: "nf" }));
     if (!(arrendamento > 0)) return [];
