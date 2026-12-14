@@ -168,7 +168,7 @@
       return { criados: novos.length };
     }
     if (m === "PUT" && p[0] === "config") {
-      for (const [k, v] of Object.entries(corpo)) if (["usuario", "empresa"].includes(k)) { await base.setConfig(k, v); if (k === "usuario") base.usuario = v || "P3"; }
+      for (const [k, v] of Object.entries(corpo)) if (["usuario", "empresa"].includes(k)) { await base.setConfig(k, v); if (k === "usuario" && !base.usuarioDoLogin) base.usuario = v || "P3"; }
       await base.audit("alterar", "config", null, `Configuração: ${Object.keys(corpo).join(", ")}`, null, corpo);
       return { ok: true };
     }

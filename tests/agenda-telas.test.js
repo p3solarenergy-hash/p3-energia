@@ -123,6 +123,14 @@ test("todo título passa por esc", () => {
   }
 });
 
+test("hoje: Precisa de atenção mostra até 8 atrasados e um +N", () => {
+  const itens = Array.from({ length: 10 }, (_, k) => it({ id: `tarefa:${k}`, titulo: `Atrasada ${k}`, dia: `2026-12-0${k}`.replace("-00", "-10"), tipo: "prazo" }));
+  const html = T.hoje(itens, ctx());
+  assert.equal(conta(html, /class="ag-li ag-li-atrasado"/g), 9);
+  assert.match(html, /\+2 atrasados/);
+  assert.match(T.hoje(itens.slice(0, 9), ctx()), /\+1 atrasado</);
+});
+
 test("topo: visões, filtro, setas, hoje, legenda e selo", () => {
   const html = T.topo(ctx({ visao: "semana", quem: "Rafael" }));
   for (const v of ["hoje", "semana", "mes"]) assert.match(html, new RegExp(`data-ag-visao="${v}"`));

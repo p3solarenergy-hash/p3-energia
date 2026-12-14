@@ -206,6 +206,17 @@ test("atencao: atrasados mais antigos primeiro e marcos de hoje", () => {
   assert.deepEqual(r.conflitos, []);
 });
 
+test("atencao: no máximo 8 atrasados (os mais antigos) e o resto em maisAtrasados", () => {
+  const tarefas = Array.from({ length: 11 }, (_, k) => ({ id: `t${k}`, titulo: `T${String(k + 1).padStart(2, "0")}`, prazo: `2026-12-${String(k + 1).padStart(2, "0")}`, status: "aberta" }));
+  const r = A.atencao(A.montar({ tarefas: tarefas.reverse() }), em("2026-12-15", "08:00"));
+  assert.deepEqual(r.atrasados.map(i => i.titulo), ["T01", "T02", "T03", "T04", "T05", "T06", "T07", "T08"]);
+  assert.equal(r.maisAtrasados, 3);
+  assert.equal(A.atencao(A.montar({ tarefas: tarefas.slice(0, 2) }), em("2026-12-15", "08:00")).maisAtrasados, 0);
+  const contas = Array.from({ length: 10 }, (_, k) => ({ id: `c${k}`, descricao: `Conta ${k}`, valor: 10, vencimento: "2026-12-15", status: "aberto", tipo: "pagar" }));
+  const m = A.atencao(A.montar({ contas }), em("2026-12-15", "08:00"));
+  assert.equal(m.marcos.length, 8); assert.equal(m.maisMarcos, 2);
+});
+
 test("proximas: só com hora, ainda por vir, hoje e amanhã, com minutos que faltam", () => {
   const itens = A.montar({ eventos: [
     { id: "a", titulo: "Passou", dia: "2026-12-15", hora: "08:00", duracao_min: 30 },

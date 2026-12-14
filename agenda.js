@@ -173,12 +173,14 @@
 
   const MARCOS = ["fechamento", "financeiro", "parcela", "custo"];
   const ordem = i => i.dia + (i.hora || "");
-  function atencao(itens, agoraMs) {
+  // Atrasados (os mais antigos primeiro) e marcos de hoje: no máximo "max" de cada; os que ficaram de fora são contados.
+  function atencao(itens, agoraMs, max = 8) {
     const hoje = hojeBrasilia(agoraMs), todos = lista(itens);
     const atrasados = todos.filter(i => i.tipo === "prazo" && i.dia <= hoje && estado(i, agoraMs) === "atrasado")
       .sort((a, b) => ordem(a).localeCompare(ordem(b)));
     const marcos = doDia(todos, hoje).filter(i => !i.hora && !i.feito && MARCOS.includes(i.fonte));
-    return { atrasados, marcos, conflitos: conflitos(todos, hoje) };
+    const fora = l => Math.max(0, l.length - max);
+    return { atrasados: atrasados.slice(0, max), maisAtrasados: fora(atrasados), marcos: marcos.slice(0, max), maisMarcos: fora(marcos), conflitos: conflitos(todos, hoje) };
   }
 
   function proximas(itens, agoraMs, n = 5) {

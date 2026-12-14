@@ -28,7 +28,8 @@
     // Endereço secreto da agenda do Google (só admin; fica fora das cópias de segurança de propósito).
     agendas_google: { prefix: "ag", required: ["nome", "url"], fields: ["nome", "url", "cor", "ativo", "trabalho", "dono"] },
     // Compromissos de trabalho tirados do WhatsApp (e da rotina das 7h) para a Agenda do Cérebro. Remover = status "removido".
-    agenda_eventos: { prefix: "ae", required: ["titulo", "dia"], fields: ["titulo", "dia", "hora", "duracao_min", "responsavel", "local", "origem", "mensagem_id", "grupo_jid", "trecho", "status"] },
+    // "texto": campos que aqui são texto mesmo tendo nome numérico em outra tabela ("dia" é data aqui, número em nf_regras).
+    agenda_eventos: { prefix: "ae", required: ["titulo", "dia"], texto: ["dia"], fields: ["titulo", "dia", "hora", "duracao_min", "responsavel", "local", "origem", "mensagem_id", "grupo_jid", "trecho", "status"] },
     // Controle de envio dos relatórios: quem recebeu o relatório de qual mês, e quando.
     // Fechamento em cards: o que é marcado à mão (cliente pagou; repasse sem NF/boleto).
     fechamento_marcas: { prefix: "fm", required: ["chave", "competencia", "passo"], fields: ["chave", "competencia", "passo", "feito_em", "valor", "obs"] },
@@ -89,7 +90,7 @@
         if (!(f in data)) continue;
         let v = data[f];
         if (v === "" || v === undefined) v = null;
-        if (v !== null && NUMERIC.has(f)) {
+        if (v !== null && NUMERIC.has(f) && !(spec.texto || []).includes(f)) {
           const num = toNumber(v);
           if (!Number.isFinite(num)) throw new Error(`Valor inválido em "${f}".`);
           v = num;

@@ -96,9 +96,11 @@
       const quando = i.hora && i.dia === hoje ? `atrasado desde ${hh(i.hora)}` : `venceu ${ddmm(i.dia)}`;
       linhas.push(`<div class="ag-li ag-li-atrasado"${clique(i, esc)}>${ponto(i)}<span>${esc(i.titulo)}${i.quem ? ` (${curto(i.quem)})` : ""} · ${quando}</span></div>`);
     }
+    if (at.maisAtrasados) linhas.push(`<div class="ag-li ag-li-atrasado"><span>+${at.maisAtrasados} ${at.maisAtrasados > 1 ? "atrasados" : "atrasado"}</span></div>`);
     for (const c of conflitosDe(itens, ctx.dia, ctx))
       linhas.push(`<div class="ag-li ag-li-conflito">⚠ <span>${ctx.dia === hoje ? "" : `${DIAS[diaSemana(ctx.dia)]} ${ddmm(ctx.dia)}: `}${esc(textoConflito(c))}</span></div>`);
     for (const i of at.marcos) linhas.push(`<div class="ag-li"${clique(i, esc)}>${ponto(i)}<span>${esc(i.titulo)} · hoje</span></div>`);
+    if (at.maisMarcos) linhas.push(`<div class="ag-li"><span>+${at.maisMarcos} para hoje</span></div>`);
 
     const prox = A.proximas(itens, ctx.agoraMs).map(i => `<div class="ag-li"${clique(i, esc)}>${ponto(i)}`
       + `<span>${i.dia === hoje ? "" : "amanhã "}${i.hora} ${esc(i.titulo)}${i.quem ? ` · ${curto(i.quem)}` : ""}</span><span class="ag-conta">${esc(A.contagem(i.faltaMin))}</span>${acoes(i, esc)}</div>`).join("");

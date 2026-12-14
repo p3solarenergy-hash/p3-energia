@@ -19,12 +19,16 @@
   let hojeVisto = null;
 
   // Estado de uma sessão viva. "vez" muda a cada render/parar: o que chega de uma sessão velha é ignorado.
-  let vez = 0, el = null, opcoes = {}, fontes = {}, itens = [], googleRaw = new Map(), grupos = new Map(), falhas = new Set();
-  let aoVivo = "ligado", desassinar = null, canal = 0, relogios = [], redesenho = null;
+  let vez = 0, el = null, opcoes = {}, fontes = {}, itens = [], googleRaw = new Map(), grupos = new Map(), falhas = new Set(), googleProblemas = [];
+  let aoVivo = "caido", desassinar = null, canal = 0, relogios = [], redesenho = null;
+  // "pronta": a primeira carga da sessão chegou (antes disso nada é desenhado por cima do "Abrindo a agenda…").
+  // "carga": a carga em andamento ({ v, deNovo, fila }); o que o Realtime manda no meio vai para a fila.
+  let pronta = false, carga = null;
   const novos = new Set();
 
   function parar() {
     vez++;
+    pronta = false; carga = null;
     relogios.forEach(clearInterval); relogios = [];
     clearTimeout(redesenho); redesenho = null;
     if (desassinar) { const d = desassinar; desassinar = null; try { d(); } catch (_) {} }
@@ -32,19 +36,22 @@
   const viva = v => v === vez && el && el.isConnected && window.P3.state.route === "cerebro";
 
   // ----- carregar -----
-  const tentar = async (nome, f) => { try { const r = await f(); falhas.delete(nome); return r; } catch (e) { falhas.add(nome); return null; } };
+  const tentar = async (nome, f) => { try { const r = await f(); falhas.delete(nome); return r; } catch (e) { console.error(e); falhas.add(nome); return null; } };
 
   async function lerGoogle() {
     const h = hoje();
     const r = await tentar("google", () => api("agenda-google?trabalho=1"));
     if (!r) return fontes.google || [];
-    const oc = window.P3_ICAL.expandir((r && r.agendas) || [], somaDias(h, -60), somaDias(h, 180));
+    const agendas = (r.agendas || []).filter(a => a.trabalho !== false); // o servidor já filtra; aqui é só garantia
+    googleProblemas = agendas.filter(a => a.erro).map(a => a.nome || "agenda");
+    const oc = window.P3_ICAL.expandir(agendas, somaDias(h, -60), somaDias(h, 180));
     googleRaw = new Map();
     for (const g of oc) { const id = `google:${g.uid}:${g.dia}:${g.hora || ""}`; if (!googleRaw.has(id)) googleRaw.set(id, g); }
     return oc;
   }
 
   // Fechamento: competências do mês anterior e do mês atual (Brasília), com o mesmo "extra" da tela Fechamento.
+  // Se a montagem falhar, tentar() marca o aviso e fica o fechamento que já estava na tela.
   async function lerFechamento() {
     const FC = window.P3_FECH_CARDS;
     if (!FC) return [];
@@ -53,13 +60,28 @@
       const h = hoje(), atual = h.slice(0, 7), anterior = somaMeses(h, -1).slice(0, 7);
       const extra = { regras, notas, envios, marcas, creditos: { lotes, movs }, hoje: h };
       const cards = [];
-      for (const comp of [anterior, atual]) { try { cards.push(...FC.montarCards(window.P3.db(), comp, extra)); } catch (e) { console.error(e); } }
+      for (const comp of [anterior, atual]) cards.push(...FC.montarCards(window.P3.db(), comp, extra));
       return cards;
     });
     return r || fontes.fechamento || [];
   }
 
+  // Uma carga por sessão de cada vez: quem chama no meio só pede mais uma volta, que roda logo depois.
+  // Cada volta que chega desenha sozinha.
   async function carregarTudo(v) {
+    if (carga && carga.v === v) { carga.deNovo = true; return; }
+    const c = carga = { v, deNovo: true, fila: [] };
+    try {
+      while (c.deNovo && v === vez) {
+        c.deNovo = false;
+        if (!await carregarUmaVez(v, c)) return;
+        pronta = true;
+        if (viva(v)) desenhar();
+      }
+    } finally { if (carga === c) carga = null; }
+  }
+
+  async function carregarUmaVez(v, c) {
     const listas = Object.keys(ROTAS);
     const [lidas, google, fechamento] = await Promise.all([
       Promise.all(listas.map(k => tentar(k, () => api(ROTAS[k])))),
@@ -69,6 +91,8 @@
     if (v !== vez) return false;
     listas.forEach((k, i) => { fontes[k] = lidas[i] || fontes[k] || []; });
     Object.assign(fontes, { google, fechamento });
+    for (const [k, ev] of c.fila) fontes[k] = aplicar(fontes[k], ev); // o que mudou enquanto as listas vinham
+    c.fila = [];
     montar();
     return true;
   }
@@ -80,10 +104,12 @@
 
   // ----- desenhar -----
   function desenhar() {
-    if (!el) return;
+    if (!el || !pronta) return;
     const ctx = { visao: ui.visao, dia: ui.dia, agoraMs: Date.now(), quem: ui.quem, esc, aoVivo, novos };
-    const avisos = [...falhas].map(f => `${FALHA[f] || f} fora do ar agora`);
-    const aviso = avisos.length ? `<div class="note warn" style="margin-bottom:10px;font-size:13px">${esc(avisos.join(" · "))}. A agenda abriu sem ${avisos.length > 1 ? "essas partes" : "essa parte"}.</div>` : "";
+    const avisos = [...falhas].map(f => `${FALHA[f] || f} fora do ar agora`), partes = [];
+    if (avisos.length) partes.push(`${avisos.join(" · ")}. A agenda abriu sem ${avisos.length > 1 ? "essas partes" : "essa parte"}.`);
+    if (googleProblemas.length && !falhas.has("google")) partes.push(`Google Agenda: ${googleProblemas.join(", ")} com problema.`);
+    const aviso = partes.length ? `<div class="note warn" style="margin-bottom:10px;font-size:13px">${esc(partes.join(" "))}</div>` : "";
     el.innerHTML = aviso + T().topo(ctx) + T()[ui.visao](itens, ctx);
   }
   const pedirDesenho = v => { clearTimeout(redesenho); redesenho = setTimeout(() => { if (viva(v)) { montar(); desenhar(); } }, 150); };
@@ -110,20 +136,22 @@
   function assinar(v) {
     const vivo = window.P3_AO_VIVO;
     if (!vivo) return;
+    const meu = ++canal; // antes de desligar o velho: o "caido" que ele avisa ao sair já não vale
     if (desassinar) { const d = desassinar; desassinar = null; try { d(); } catch (_) {} }
-    const meu = ++canal; // o canal velho, ao sair, avisa "caido": só vale o aviso do canal atual
     desassinar = vivo.assinar(Object.keys(TABELAS), (tabela, ev) => {
       if (!viva(v) || meu !== canal) return;
       const k = TABELAS[tabela]; if (!k) return;
       fontes[k] = aplicar(fontes[k], ev);
+      if (carga && carga.v === v) carga.fila.push([k, ev]); // a carga em andamento traz listas de antes disto
       if (tabela === "agenda_eventos" && ev.eventType === "INSERT" && ev.new && ev.new.origem === "whatsapp") avisarNovo(ev.new);
       pedirDesenho(v);
     }, estado => {
       if (v !== vez || meu !== canal) return;
       const antes = aoVivo; aoVivo = estado;
       if (!viva(v)) return;
-      if (estado === "ligado" && antes === "caido") carregarTudo(v).then(ok => { if (ok && viva(v)) desenhar(); });
-      else if (estado !== antes) desenhar();
+      // Ligou (inclusive a primeira vez): relê tudo, porque o que mudou antes do canal abrir não chega por ele.
+      if (estado === "ligado" && antes === "caido") carregarTudo(v);
+      if (estado !== antes) desenhar();
     });
   }
 
@@ -240,17 +268,16 @@
   async function render(alvo, ops) {
     parar();
     const v = vez;
-    el = alvo; opcoes = ops || {}; falhas = new Set(); aoVivo = "ligado";
+    el = alvo; opcoes = ops || {}; falhas = new Set(); googleProblemas = []; aoVivo = "caido";
     virarDia();
     if (!ui.dia) ui.dia = hoje();
     if (!A() || !T() || !window.P3_ICAL) { el.innerHTML = `<div class="note warn">A agenda ainda não está pronta neste aparelho. Recarregue a página.</div>`; return; }
     el.innerHTML = `<div class="loading">Abrindo a agenda…</div>`;
     el.onclick = aoClicar; el.onkeydown = aoTeclar;
-    await carregarTudo(v);
-    if (!viva(v)) return;
-    desenhar();
+    // Assina antes de carregar: o que mudar durante a carga entra na fila e é reaplicado por cima.
     assinar(v);
     ligarRelogios(v);
+    await carregarTudo(v);
   }
 
   // Saiu do Cérebro: desliga relógios e canal (os relógios também conferem sozinhos a cada volta).
