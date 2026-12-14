@@ -55,6 +55,18 @@
     return { arr, ger, uc, comUc, gest, custos, cobrar, repasse: Math.max(0, r2(cobrar - uc - gest - custos)), usinas, parcial, avisos };
   }
 
+  // Soma dias a uma data AAAA-MM-DD (vira o mês certo).
+  const somaDias = (iso, d) => new Date(Date.parse(`${iso}T00:00:00Z`) + d * 86400000).toISOString().slice(0, 10);
+  // Prazo do pagamento do cliente, no mês seguinte ao de referência: boleto = dia da regra; NF = dia da regra + 10
+  // (dia 5 → 15); sem regra = dia 15. Com várias regras, vale a do boleto, senão a data mais cedo.
+  function prazoPagamento(regras, comp) {
+    const mes = motor.addMonths(comp, 1), lista = (regras || []).filter(Boolean);
+    if (!lista.length) return dia(mes, 15);
+    const boleto = lista.find(ehBoleto);
+    if (boleto) return dia(mes, boleto.dia);
+    return lista.map(r => dia(mes, n(r.dia) + 10)).sort()[0];
+  }
+
   // A nota da regra para o mês do card.
   const notaDoMes = (notas, regra, comp) => (notas || []).find(x => x.regra_id === regra.id && x.status !== "cancelada"
     && (x.referencia ? x.referencia === comp : x.competencia === motor.addMonths(comp, 1))) || null;
@@ -174,9 +186,11 @@
             const nota = notaDoMes(notas, r, comp);
             if (nota) card.notas.push(nota);
             const emissao = r.dia ? dia(nota ? nota.competencia : motor.addMonths(comp, 1), r.dia) : null;
-            if (!nota && emissao && (!prazo || emissao < prazo)) prazo = emissao;
+            // Prazo enquanto falta algo da regra: a nota, ou só o boleto da NF (então no dia da regra no mês da nota).
+            const boletoNf = Number(r.com_boleto) ? !!marcaDe(marcas, g.chave, comp, "boleto_nf") : true;
+            if ((!nota || !boletoNf) && emissao && (!prazo || emissao < prazo)) prazo = emissao;
             itens.push({ rotulo: ehBoleto(r) ? "Boleto" : r.emitente === "dono" ? "NF do dono" : "NF da P3", feito: !!nota, regra_id: r.id });
-            if (Number(r.com_boleto)) itens.push({ rotulo: "Boleto da NF", feito: !!marcaDe(marcas, g.chave, comp, "boleto_nf"), manual: true, regra_id: r.id });
+            if (Number(r.com_boleto)) itens.push({ rotulo: "Boleto da NF", feito: boletoNf, manual: true, regra_id: r.id });
           }
           passos.push({ id: "emissao", rotulo: "NF / boleto emitido", feito: itens.every(i => i.feito), manual: false, prazo, itens, detalhe: "" });
           // Com a nota lançada, a cobrança é a da nota. O repasse desconta do valor da nota tudo o que o cálculo de hoje
@@ -202,7 +216,8 @@
 
         // 6 — cliente pagou (sempre à mão).
         const pagou = marcaDe(marcas, g.chave, comp, "cliente_pagou");
-        passos.push({ id: "cliente_pagou", rotulo: "Cliente pagou", feito: !!pagou, manual: true, prazo: null, detalhe: pagou && pagou.feito_em ? `em ${pagou.feito_em}` : "" });
+        const prazoPagou = prazoPagamento(g.regras, comp);
+        passos.push({ id: "cliente_pagou", rotulo: "Cliente pagou", feito: !!pagou, manual: true, prazo: prazoPagou, detalhe: pagou && pagou.feito_em ? `em ${pagou.feito_em}` : "" });
 
         // 7 — repasse ao dono (quando a P3 recebe o arrendamento e repassa) + texto do dono.
         const regrasRepasse = g.regras.filter(r => Number(r.repasse) === 1);
@@ -211,7 +226,8 @@
           const repassado = manual ? !!marcaDe(marcas, g.chave, comp, "repasse")
             : regrasRepasse.every(r => { const x = notaDoMes(notas, r, comp); return x && x.repasse_status === "pago"; });
           const textoEnviado = card.dono_ids.every(d => envios.some(e => e.tipo === "dono" && e.dono_id === d && e.referencia === comp));
-          passos.push({ id: "repasse", rotulo: "Repasse ao dono e texto", feito: repassado && textoEnviado, manual, prazo: null, repassado, textoEnviado, detalhe: "" });
+          const prazoRepasse = somaDias(pagou && pagou.feito_em ? String(pagou.feito_em).slice(0, 10) : prazoPagou, 5);
+          passos.push({ id: "repasse", rotulo: "Repasse ao dono e texto", feito: repassado && textoEnviado, manual, prazo: prazoRepasse, repassado, textoEnviado, detalhe: "" });
         }
       }
 
@@ -291,5 +307,5 @@
     return r2(v);
   }
 
-  return { lerArrendamento, cobranca, montarCards, pendencias, notaDoMes, textoCobranca, textoDono };
+  return { lerArrendamento, cobranca, prazoPagamento, montarCards, pendencias, notaDoMes, textoCobranca, textoDono };
 });

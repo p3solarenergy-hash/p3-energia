@@ -1,0 +1,322 @@
+// Fechamento em cards (dados fictícios no formato da base, espelhando nov/26). Rodar: npm test
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const FC = require("../fechamento-cards.js");
+
+const { base, regras, fat, usina, custo } = require("./_base.js");
+const extra = mais => ({ regras: regras(), notas: [], envios: [], marcas: [], hoje: "2026-12-04", ...mais });
+const card = (cs, chave) => cs.find(c => c.chave === chave);
+const passo = (c, id) => c.passos.find(p => p.id === id);
+
+test("norton vira um card com OTS 4 e OTS 2", () => {
+  const cs = FC.montarCards(base(), "2026-11", extra());
+  const c = card(cs, "cli:c_norton|u2+u4");
+  assert.ok(c);
+  assert.equal(c.tipo, "cobranca");
+  assert.equal(c.valores.cobrar, 10191.92);
+  assert.equal(c.valores.repasse, 7351);
+});
+
+test("valencia junta as duas regras num card e não tem passo de repasse", () => {
+  const c = card(FC.montarCards(base(), "2026-11", extra()), "cli:c_tv|u_miro");
+  assert.equal(c.regras.length, 2);
+  assert.equal(passo(c, "repasse"), undefined);
+});
+
+test("star east sem regra: emissão escondida, pagou e repasse manuais", () => {
+  const c = card(FC.montarCards(base(), "2026-11", extra()), "cli:c_star|us_rodney");
+  assert.equal(passo(c, "emissao"), undefined);
+  assert.equal(passo(c, "cliente_pagou").manual, true);
+  assert.equal(passo(c, "repasse").manual, true);
+  assert.equal(c.valores.cobrar, 3613.5);
+  assert.equal(c.valores.repasse, 3252.15);
+});
+
+test("OTS 3 sem cliente vira acompanhamento", () => {
+  const c = card(FC.montarCards(base(), "2026-11", extra()), "us:us_ots3");
+  assert.equal(c.tipo, "acompanhamento");
+  assert.deepEqual(c.passos.map(p => p.id), ["faturas", "arrendamento", "custos"]);
+});
+
+test("nota com referencia do mês marca emissão; sem referencia usa competência + 1", () => {
+  const comRef = card(FC.montarCards(base(), "2026-11", extra({ notas: [{ id: "n1", regra_id: "nr_norton", competencia: "2026-11", referencia: "2026-11", status: "emitida" }] })), "cli:c_norton|u2+u4");
+  assert.equal(passo(comRef, "emissao").feito, true);
+  const semRef = card(FC.montarCards(base(), "2026-11", extra({ notas: [{ id: "n1", regra_id: "nr_norton", competencia: "2026-12", status: "emitida" }] })), "cli:c_norton|u2+u4");
+  assert.equal(passo(semRef, "emissao").feito, true);
+  const outroMes = card(FC.montarCards(base(), "2026-11", extra({ notas: [{ id: "n1", regra_id: "nr_norton", competencia: "2026-11", status: "emitida" }] })), "cli:c_norton|u2+u4");
+  assert.equal(passo(outroMes, "emissao").feito, false);
+});
+
+test("prisma: emissão com dois itens (NF e boleto)", () => {
+  const c = card(FC.montarCards(base(), "2026-11", extra()), "cli:c_prisma|u1");
+  assert.equal(passo(c, "emissao").itens.length, 2);
+});
+
+test("nota cancelada não conta", () => {
+  const c = card(FC.montarCards(base(), "2026-11", extra({ notas: [{ id: "n1", regra_id: "nr_norton", competencia: "2026-11", referencia: "2026-11", status: "cancelada" }] })), "cli:c_norton|u2+u4");
+  assert.equal(passo(c, "emissao").feito, false);
+});
+
+test("regra inativa não gera card", () => {
+  const rs = regras().map(r => r.id === "nr_prisma" ? { ...r, ativo: 0 } : r);
+  const db = base(); db.vinculos = db.vinculos.filter(v => v.uc_id !== "uc_p");
+  const cs = FC.montarCards(db, "2026-11", extra({ regras: rs }));
+  assert.equal(cs.some(c => c.chave.startsWith("cli:c_prisma")), false);
+  assert.equal(card(cs, "us:u1").tipo, "acompanhamento");
+});
+
+test("mês sem faturas: passo 1 pendente e card não quebra", () => {
+  const c = card(FC.montarCards(base(), "2026-12", extra()), "cli:c_norton|u2+u4");
+  assert.equal(passo(c, "faturas").feito, false);
+  assert.equal(c.estado === "fechado", false);
+});
+
+test("usina compartilhada aparece nos dois cards com a parte de cada cliente", () => {
+  const db = base();
+  db.clientes.push({ id: "c_x", nome: "Outro" });
+  db.ucs.push({ id: "uc_x", cliente_id: "c_x", ativa: 1 });
+  db.vinculos.push({ uc_id: "uc_x", usina_id: "us_rodney", percentual: 100 });
+  db.faturas.push(fat("f9", "uc_x", "2026-11"));
+  const cs = FC.montarCards(db, "2026-11", extra());
+  const a = card(cs, "cli:c_star|us_rodney"), b = card(cs, "cli:c_x|us_rodney");
+  assert.ok(a && b);
+  assert.equal(a.valores.arrendamento + b.valores.arrendamento, 3613.5);
+  assert.equal(a.valores.arrendamento, 1806.75);
+});
+
+test("custo fixo ainda previsto deixa passo custos pendente", () => {
+  const db = base(); db.custos = db.custos.filter(c => c.id !== "ct3");
+  const c = card(FC.montarCards(db, "2026-11", extra()), "cli:c_norton|u2+u4");
+  assert.equal(passo(c, "custos").feito, false);
+  assert.equal(card(FC.montarCards(base(), "2026-11", extra()), "cli:c_norton|u2+u4").passos.find(p => p.id === "custos").feito, true);
+});
+
+test("prazo do relatório: dia 5 de mês + rel_atraso", () => {
+  const c = card(FC.montarCards(base(), "2026-11", extra()), "cli:c_prisma|u1");
+  assert.equal(passo(c, "envio_cliente").prazo, "2027-01-05");
+  const n = card(FC.montarCards(base(), "2026-11", extra()), "cli:c_norton|u2+u4");
+  assert.equal(passo(n, "envio_cliente").prazo, "2026-12-05");
+  assert.equal(passo(n, "emissao").prazo, "2026-12-25");
+});
+
+test("marca manual cliente_pagou fecha o passo", () => {
+  const c = card(FC.montarCards(base(), "2026-11", extra({ marcas: [{ chave: "cli:c_norton|u2+u4", competencia: "2026-11", passo: "cliente_pagou", feito_em: "2026-12-03" }] })), "cli:c_norton|u2+u4");
+  assert.equal(passo(c, "cliente_pagou").feito, true);
+});
+
+test("atrasado quando prazo < hoje e passo pendente", () => {
+  const c = card(FC.montarCards(base(), "2026-11", extra({ hoje: "2026-12-26" })), "cli:c_norton|u2+u4");
+  assert.equal(passo(c, "emissao").atrasado, true);
+  assert.equal(c.estado, "atrasado");
+});
+
+test("estado fechado quando todos feitos", () => {
+  const chave = "cli:c_norton|u2+u4";
+  const db = base(); db.usinaMes.push({ usina_id: "u4", competencia: "2026-11", arrendamento: null, status: "recebido", custos: [] });
+  const c = card(FC.montarCards(db, "2026-11", extra({
+    notas: [{ id: "n1", regra_id: "nr_norton", competencia: "2026-11", referencia: "2026-11", status: "emitida", repasse_status: "pago" }],
+    envios: [{ tipo: "cliente", cliente_id: "c_norton", referencia: "2026-11" }, { tipo: "dono", dono_id: "d_ots", referencia: "2026-11" }],
+    marcas: [{ chave, competencia: "2026-11", passo: "cliente_pagou" }]
+  })), chave);
+  assert.equal(c.estado, "fechado");
+  assert.equal(c.feitos, c.total);
+});
+
+test("pendencias ordena por prazo, sem prazo no fim", () => {
+  const ps = FC.pendencias(FC.montarCards(base(), "2026-11", extra()));
+  assert.ok(ps.length > 0);
+  const prazos = ps.map(p => p.prazo || "9999");
+  assert.deepEqual(prazos, [...prazos].sort());
+});
+
+// ───────── textos ─────────
+const norton = () => card(FC.montarCards(base(), "2026-11", extra()), "cli:c_norton|u2+u4");
+
+test("textoCobranca norton: usinas, total do boleto e vencimento", () => {
+  const t = FC.textoCobranca(norton(), base());
+  assert.match(t, /Own the Sun 4/);
+  assert.match(t, /Own the Sun 2/);
+  assert.match(t, /R\$ 10\.191,92/);
+  assert.match(t, /25\//);
+});
+
+test("textoDono own the sun em inglês", () => {
+  const t = FC.textoDono(norton(), base(), "en");
+  for (const s of ["Management fee", "Land lease", "Starlink", "Net transfer", "7,351.00"]) assert.ok(t.includes(s), s);
+  assert.ok(!t.includes("Gestão"));
+});
+
+test("textoDono sem idioma sai em português", () => {
+  const t = FC.textoDono(norton(), base());
+  assert.ok(t.includes("Administração"));
+  assert.ok(t.includes("R$ 7.351,00"));
+});
+
+test("textoDono star east/rodney", () => {
+  const c = card(FC.montarCards(base(), "2026-11", extra()), "cli:c_star|us_rodney");
+  assert.ok(FC.textoDono(c, base()).includes("R$ 3.252,15"));
+});
+
+// ───────── achados da revisão final ─────────
+test("regra pausada com vínculo intacto: usina cai em acompanhamento", () => {
+  const rs = regras().map(r => r.id === "nr_prisma" ? { ...r, ativo: 0 } : r);
+  const cs = FC.montarCards(base(), "2026-11", extra({ regras: rs }));
+  assert.equal(cs.some(c => c.chave.startsWith("cli:c_prisma")), false);
+  assert.equal(card(cs, "us:u1").tipo, "acompanhamento");
+});
+
+test("boleto sem usinas na regra vale para as usinas vinculadas ao cliente", () => {
+  const rs = regras().map(r => r.id === "nr_norton" ? { ...r, usina_ids: [] } : r);
+  const c = card(FC.montarCards(base(), "2026-11", extra({ regras: rs })), "cli:c_norton|u2+u4");
+  assert.ok(c);
+  assert.equal(c.valores.repasse, 7351);
+});
+
+test("com a nota lançada, o card mostra os valores da nota e avisa a diferença", () => {
+  const nota = { id: "n1", regra_id: "nr_norton", referencia: "2026-11", competencia: "2026-12", status: "emitida", valor: 10000, repasse_valor: 7000 };
+  const c = card(FC.montarCards(base(), "2026-11", extra({ notas: [nota] })), "cli:c_norton|u2+u4");
+  assert.equal(c.valores.cobrar, 10000);
+  assert.equal(c.valores.repasse, 7159.08); // 10000 − (gestão + custos de hoje = 2840,92)
+  assert.equal(c.notaRepasse, 7000);
+  assert.equal(c.calculado.cobrar, 10191.92);
+  assert.equal(c.calculado.repasse, 7351);
+  assert.equal(c.divergente, true);
+});
+
+test("nota igual ao cálculo não avisa diferença", () => {
+  const nota = { id: "n1", regra_id: "nr_norton", referencia: "2026-11", competencia: "2026-12", status: "emitida", valor: 10191.92, repasse_valor: 7351 };
+  const c = card(FC.montarCards(base(), "2026-11", extra({ notas: [nota] })), "cli:c_norton|u2+u4");
+  assert.equal(c.divergente, false);
+});
+
+test("lerArrendamento: ponto ou vírgula decimal, milhar com ponto", () => {
+  const u = { arrendamento_mensal: 5500 };
+  assert.equal(FC.lerArrendamento("3613.50", u), 3613.5);
+  assert.equal(FC.lerArrendamento("3.613,50", u), 3613.5);
+  assert.equal(FC.lerArrendamento("3613,5", u), 3613.5);
+  assert.equal(FC.lerArrendamento("4500", u), 4500);
+});
+
+test("lerArrendamento: vazio usa o contrato; contrato variável exige valor", () => {
+  assert.equal(FC.lerArrendamento("", { arrendamento_mensal: 5500 }), 5500);
+  assert.throws(() => FC.lerArrendamento("", { arrendamento_mensal: 0 }), /Informe o valor/);
+  assert.throws(() => FC.lerArrendamento("abc", { arrendamento_mensal: 5500 }), /inválido/);
+  assert.throws(() => FC.lerArrendamento("-10", { arrendamento_mensal: 5500 }), /inválido/);
+});
+
+test("valencia (dividido): imposto da NF da P3 não sai do dono, mesmo com repasse_valor na nota", () => {
+  const nota = { id: "nf_tv", regra_id: "nr_tv_p3", tipo: "nf", emitente: "p3", usina_ids: ["u_miro"], competencia: "2026-11", referencia: "2026-10", status: "emitida", valor: 1000, custo_pct: 6, repasse_valor: 0 };
+  const db = base(); db.notasFiscais = [nota];
+  const c = card(FC.montarCards(db, "2026-11", extra({ notas: [nota] })), "cli:c_tv|u_miro");
+  assert.equal(c.usinas[0].custosDono, 0);
+  assert.equal(c.usinas[0].liquidoDono, 5000);
+});
+
+test("prisma (P3 recebe tudo): imposto da NF da P3 continua saindo do dono", () => {
+  const nota = { id: "nf_p", regra_id: "nr_prisma", tipo: "nf", emitente: "p3", usina_ids: ["u1"], competencia: "2026-11", status: "emitida", valor: 5000, custo_pct: 6, repasse_valor: 4200 };
+  const db = base(); db.notasFiscais = [nota];
+  const c = card(FC.montarCards(db, "2026-11", extra({ notas: [nota] })), "cli:c_prisma|u1");
+  assert.equal(c.usinas[0].custosDono, 300);
+});
+
+test("custo lançado depois do boleto entra no repasse; a cobrança fica a do boleto", () => {
+  const db = base(); db.custos.push(custo(9, "u2", "Parcela final da Manutenção", 2132, { fixo_id: null }));
+  const nota = { id: "n1", regra_id: "nr_norton", referencia: "2026-11", competencia: "2026-12", status: "emitida", valor: 10191.92, repasse_valor: 7351, repasse_status: "pendente" };
+  const c = card(FC.montarCards(db, "2026-11", extra({ notas: [nota] })), "cli:c_norton|u2+u4");
+  assert.equal(c.valores.cobrar, 10191.92);
+  assert.equal(c.valores.repasse, 5219);
+  assert.equal(c.notaRepasse, 7351);
+  assert.equal(c.divergente, true);
+});
+
+test("repasse já pago mostra o valor pago", () => {
+  const db = base(); db.custos.push(custo(9, "u2", "Parcela final da Manutenção", 2132, { fixo_id: null }));
+  const nota = { id: "n1", regra_id: "nr_norton", referencia: "2026-11", competencia: "2026-12", status: "emitida", valor: 10191.92, repasse_valor: 7351, repasse_status: "pago" };
+  const c = card(FC.montarCards(db, "2026-11", extra({ notas: [nota] })), "cli:c_norton|u2+u4");
+  assert.equal(c.valores.repasse, 7351);
+});
+
+test("cobrança sem regra (Star East) só começa no 1º mês com arrendamento lançado", () => {
+  const out = FC.montarCards(base(), "2026-10", extra());
+  assert.equal(out.some(c => c.chave.startsWith("cli:c_star")), false);
+  const dez = FC.montarCards(base(), "2026-12", extra());
+  assert.ok(card(dez, "cli:c_star|us_rodney"));
+});
+
+const garcia = () => {
+  const db = base();
+  db.usinas.push(usina("us_garcia", "Usina Garcia", "d_gar", 0, { modo: "pct", pct: 0 }, "dono"));
+  const creditos = {
+    lotes: [{ id: "cl_g", usina_id: "us_garcia", preco_dono_kwh: 0.45, preco_uby_kwh: 0.45 }],
+    movs: [{ lote_id: "cl_g", competencia: "2026-10", kwh_fatura: 5300, kwh_uby: 4463.57, valor_dono: 2385, pago_dono: "2026-11-16" }]
+  };
+  return { db, creditos };
+};
+
+test("garcia: arrendamento do mês vem dos créditos arrendados (kWh × preço do dono)", () => {
+  const { db, creditos } = garcia();
+  const c = card(FC.montarCards(db, "2026-10", extra({ creditos })), "us:us_garcia");
+  assert.equal(passo(c, "arrendamento").feito, true);
+  assert.deepEqual(c.creditos.us_garcia, { kwh: 5300, valor: 2385, pago: "2026-11-16" });
+});
+
+test("garcia: mês sem movimento nos créditos fica pendente com o aviso", () => {
+  const { db, creditos } = garcia();
+  const c = card(FC.montarCards(db, "2026-11", extra({ creditos })), "us:us_garcia");
+  assert.equal(passo(c, "arrendamento").feito, false);
+  assert.match(passo(c, "arrendamento").detalhe, /Créditos arrendados/);
+  assert.equal(c.creditos.us_garcia, null);
+});
+
+// ───────── prazos do pagamento do cliente e do repasse ─────────
+test("prazo do pagamento: boleto no dia da regra, NF dia + 10, sem regra dia 15; repasse +5 dias", () => {
+  const cs = FC.montarCards(base(), "2026-11", extra());
+  const norton = card(cs, "cli:c_norton|u2+u4"), prisma = card(cs, "cli:c_prisma|u1"), star = card(cs, "cli:c_star|us_rodney"), tv = card(cs, "cli:c_tv|u_miro");
+  assert.equal(passo(norton, "cliente_pagou").prazo, "2026-12-25");
+  assert.equal(passo(norton, "repasse").prazo, "2026-12-30");
+  assert.equal(passo(prisma, "cliente_pagou").prazo, "2026-12-15");
+  assert.equal(passo(prisma, "repasse").prazo, "2026-12-20");
+  assert.equal(passo(star, "cliente_pagou").prazo, "2026-12-15");
+  assert.equal(passo(star, "repasse").prazo, "2026-12-20");
+  assert.equal(passo(tv, "cliente_pagou").prazo, "2026-12-15");
+});
+
+test("repasse conta 5 dias a partir do dia em que o cliente pagou", () => {
+  const c = card(FC.montarCards(base(), "2026-11", extra({ marcas: [{ chave: "cli:c_norton|u2+u4", competencia: "2026-11", passo: "cliente_pagou", feito_em: "2026-12-20" }] })), "cli:c_norton|u2+u4");
+  assert.equal(passo(c, "repasse").prazo, "2026-12-25");
+  assert.equal(passo(c, "cliente_pagou").prazo, "2026-12-25");
+});
+
+test("repasse com virada de mês", () => {
+  const c = card(FC.montarCards(base(), "2026-11", extra({ marcas: [{ chave: "cli:c_norton|u2+u4", competencia: "2026-11", passo: "cliente_pagou", feito_em: "2026-12-29" }] })), "cli:c_norton|u2+u4");
+  assert.equal(passo(c, "repasse").prazo, "2027-01-03");
+});
+
+test("pagamento do cliente vencido deixa o card atrasado", () => {
+  const c = card(FC.montarCards(base(), "2026-11", extra({ hoje: "2026-12-16" })), "cli:c_prisma|u1");
+  assert.equal(passo(c, "cliente_pagou").atrasado, true);
+  assert.equal(c.estado, "atrasado");
+});
+
+test("prazoPagamento: boleto, NF, vários, sem regra", () => {
+  assert.equal(FC.prazoPagamento([{ tipo: "boleto", dia: 25 }], "2026-11"), "2026-12-25");
+  assert.equal(FC.prazoPagamento([{ tipo: "nf", dia: 5 }], "2026-11"), "2026-12-15");
+  assert.equal(FC.prazoPagamento([{ tipo: "nf", dia: 5 }, { tipo: "nf", dia: 5 }], "2026-11"), "2026-12-15");
+  assert.equal(FC.prazoPagamento([], "2026-11"), "2026-12-15");
+});
+
+test("NF lançada sem o boleto da NF: emissão ganha prazo no dia da regra do mês da nota e fica atrasada", () => {
+  const nota = { id: "np", regra_id: "nr_prisma", competencia: "2026-11", referencia: "2026-10", status: "emitida", numero: "12" };
+  const c = card(FC.montarCards(base(), "2026-10", extra({ notas: [nota], hoje: "2026-12-14" })), "cli:c_prisma|u1");
+  const p = passo(c, "emissao");
+  assert.equal(p.feito, false);
+  assert.equal(p.prazo, "2026-11-05");
+  assert.equal(p.atrasado, true);
+  assert.equal(c.estado, "atrasado");
+  // com o boleto da NF marcado, o passo fecha e não tem prazo
+  const marcas = [{ chave: "cli:c_prisma|u1", competencia: "2026-10", passo: "boleto_nf", feito_em: "2026-11-06" }];
+  const p2 = passo(card(FC.montarCards(base(), "2026-10", extra({ notas: [nota], marcas, hoje: "2026-12-14" })), "cli:c_prisma|u1"), "emissao");
+  assert.equal(p2.feito, true);
+  assert.equal(p2.prazo, null);
+});

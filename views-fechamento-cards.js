@@ -25,12 +25,17 @@
   }
   setTimeout(() => carregar().then(() => marcarMenu(cardsDo(window.P3.mesPadrao()))).catch(() => {}), 2000);
 
-  async function render(main) {
+  // #/fechar/AAAA-MM/chave (vindo de Envios e pagamentos): abre no mês do item e rola até o card.
+  async function render(main, params) {
+    const [mes, chave] = params || [];
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(mes || "")) ui.comp = mes;
     if (!ui.comp) ui.comp = window.P3.mesPadrao();
     main.innerHTML = `<div class="loading">Carregando o fechamento…</div>`;
     try { await carregar(); } catch (e) { main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
     if (window.P3.state.route !== "fechar") return;
     desenhar(main);
+    const el = chave && $(`#fc-${chave.replace(/[^\w-]/g, "_")}`);
+    if (el) el.scrollIntoView({ block: "start" });
   }
 
   function desenhar(main) {
@@ -89,7 +94,8 @@
     const passoHtml = p => `<div style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line-2)">
       <span style="font-size:16px;line-height:1.2">${p.feito ? "✅" : p.atrasado ? "⛔" : "⬜"}</span>
       <div style="flex:1"><b style="font-size:13.5px">${esc(p.rotulo)}</b>${p.prazo && !p.feito ? ` <small class="${p.atrasado ? "neg" : "muted"}">até ${fmt.data(p.prazo)}</small>` : ""}
-        ${p.detalhe ? `<small style="display:block" class="muted">${esc(p.detalhe)}</small>` : ""}
+        ${p.id === "envio_cliente" && vistoWhats(c, comp) ? `<small style="display:block" class="muted">${esc(vistoWhats(c, comp))}</small>`
+          : p.detalhe ? `<small style="display:block" class="muted">${esc(p.detalhe)}</small>` : ""}
         ${p.itens ? `<small style="display:block">${p.itens.map(i => `${i.feito ? "✓" : "○"} ${esc(i.rotulo)}`).join(" · ")}</small>` : ""}
         <div class="inline" style="gap:6px;margin-top:4px;flex-wrap:wrap">${acoes(c, p, comp)}</div></div></div>`;
     return `<div class="card" id="fc-${esc(c.chave.replace(/[^\w-]/g, "_"))}" style="margin:0">
@@ -112,6 +118,12 @@
     </div>`;
   }
   const n = v => Number(v) || 0;
+  // Relatório que a ponte do WhatsApp viu sair: o envio tem obs "visto no WhatsApp — contato".
+  function vistoWhats(c, comp) {
+    const e = extra.envios.find(x => x.tipo === "cliente" && x.cliente_id === c.cliente_id && x.referencia === comp);
+    const obs = e ? String(e.obs || "").trim() : "";
+    return /^visto no whatsapp/i.test(obs) ? `${e.enviado_em ? `${fmt.data(e.enviado_em)} · ` : ""}${obs}` : "";
+  }
   function linhaPend(p) {
     return `<tr data-ir="${esc(p.chave)}" style="cursor:pointer"><td>${esc(p.rotulo)}</td><td class="right" style="white-space:nowrap">${p.prazo ? (p.atrasado ? badge(`atrasado · ${fmt.data(p.prazo)}`, "bad") : badge(fmt.data(p.prazo), "warn")) : `<span class="muted">sem prazo</span>`}</td></tr>`;
   }
