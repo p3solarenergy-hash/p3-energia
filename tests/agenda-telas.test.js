@@ -55,6 +55,13 @@ test("hoje: acontecendo tem barra de progresso, novo desliza, whatsapp tem açõ
   for (const a of ["data-ag-feito", "data-ag-remover", "data-ag-conversa"]) assert.match(html, new RegExp(`${a}="whatsapp:7"`));
 });
 
+test("hoje: ações do whatsapp ficam na linha de Próximas (visível no celular)", () => {
+  const html = T.hoje([it({ id: "whatsapp:8", fonte: "whatsapp", titulo: "Ligar Saulo", hora: "15:30", quem: "Eduardo", link: { rota: "cerebro", grupo: "g" } })], ctx());
+  const linha = html.match(/<div class="ag-li" data-ag-item="whatsapp:8">.*?<\/div>/);
+  assert.ok(linha, "linha de Próximas");
+  for (const a of ["data-ag-feito", "data-ag-remover", "data-ag-conversa"]) assert.match(linha[0], new RegExp(`<button type="button" class="ag-acao" ${a}="whatsapp:8"`));
+});
+
 test("hoje: google sem link não é clicável; ações só no whatsapp", () => {
   const html = T.hoje([
     it({ id: "google:u:2026-12-14:15:00", fonte: "google", titulo: "Call", hora: "15:00", link: null }),

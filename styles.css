@@ -533,7 +533,10 @@ tr.grupo td { background: var(--panel-2); font-size: 13px; padding-top: 10px; }
 .ag-acoes { display: inline-flex; gap: 3px; margin-left: auto; }
 .ag-item .ag-acoes, .ag-grande .ag-acoes { position: absolute; top: 3px; right: 3px; opacity: 0; transition: opacity .15s; }
 .ag-item:hover .ag-acoes, .ag-grande:hover .ag-acoes, .ag-item:focus-within .ag-acoes { opacity: 1; }
-@media (hover: none) { .ag-grande .ag-acoes { opacity: 1; } .ag-item .ag-acoes { display: none; } }
+@media (hover: none) { .ag-grande .ag-acoes { opacity: 1; } .ag-item .ag-acoes { position: static; opacity: 1; margin-top: 2px; } .ag-item.ag-f-whatsapp small { display: none; } }
+.ag-li .ag-acoes { margin-left: 4px; flex: none; }
+.ag-li .ag-acao { background: var(--panel-2); color: var(--ink-2); border: 1px solid var(--line); }
+.ag-li .ag-acao:hover { background: var(--line); }
 .ag-acao { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: rgba(0,0,0,.28); color: #fff; font-size: 11px; cursor: pointer; }
 .ag-acao:hover { background: rgba(0,0,0,.5); }
 .ag-agora-linha { position: absolute; left: -1px; right: -1px; height: 2px; background: var(--ag-agora); z-index: 3; pointer-events: none; }
@@ -543,10 +546,10 @@ tr.grupo td { background: var(--panel-2); font-size: 13px; padding-top: 10px; }
 .ag-feito { opacity: .42; text-decoration: line-through; }
 .ag-atrasado { --ag-cor: var(--ag-atrasado); animation: ag-tremer 4s infinite; }
 .ag-acontecendo { z-index: 2; }
-.ag-acontecendo::after { content: ""; position: absolute; inset: -2px; border: 2px solid var(--lime); border-radius: inherit; pointer-events: none; animation: ag-pulsar 1.6s ease-in-out infinite; }
+.ag-acontecendo::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--lime); border-radius: inherit; pointer-events: none; animation: ag-pulsar 1.6s ease-in-out infinite; }
 .ag-em_breve { animation: ag-respirar 2.4s ease-in-out infinite; }
 .ag-novo { animation: ag-chegar .7s ease-out both; }
-@keyframes ag-pulsar { 50% { opacity: .25; transform: scale(1.03); } }
+@keyframes ag-pulsar { 50% { opacity: .25; } }
 @keyframes ag-respirar { 50% { transform: scale(1.02); } }
 @keyframes ag-tremer { 0%, 90%, 100% { transform: none; } 93% { transform: translateX(-2px); } 96% { transform: translateX(2px); } }
 @keyframes ag-chegar { from { opacity: 0; transform: translateX(24px) scale(.9); } to { opacity: 1; transform: none; } }

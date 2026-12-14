@@ -100,7 +100,7 @@
     for (const i of at.marcos) linhas.push(`<div class="ag-li"${clique(i, esc)}>${ponto(i)}<span>${esc(i.titulo)} · hoje</span></div>`);
 
     const prox = A.proximas(itens, ctx.agoraMs).map(i => `<div class="ag-li"${clique(i, esc)}>${ponto(i)}`
-      + `<span>${i.dia === hoje ? "" : "amanhã "}${i.hora} ${esc(i.titulo)}${i.quem ? ` · ${curto(i.quem)}` : ""}</span><span class="ag-conta">${esc(A.contagem(i.faltaMin))}</span></div>`).join("");
+      + `<span>${i.dia === hoje ? "" : "amanhã "}${i.hora} ${esc(i.titulo)}${i.quem ? ` · ${curto(i.quem)}` : ""}</span><span class="ag-conta">${esc(A.contagem(i.faltaMin))}</span>${acoes(i, esc)}</div>`).join("");
 
     return `<div class="ag-lado"><section class="ag-box"><h4>Acontecendo agora</h4>${cartoes || `<p class="ag-vazio-txt">Nada agora.</p>`}</section>`
       + `<section class="ag-box${linhas.length ? " ag-box-alerta" : ""}"><h4>Precisa de atenção</h4>${linhas.join("") || `<p class="ag-vazio-txt">Tudo em dia.</p>`}</section>`
