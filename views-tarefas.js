@@ -48,93 +48,9 @@
   // A função "agenda-google" devolve o .ics de cada agenda cadastrada; aqui ele vira a lista de compromissos,
   // com os eventos repetidos (diário, semanal com dias da semana, mensal, anual) expandidos na janela visível.
   let eventos = [], agendasInfo = [], eventosEm = 0;
-  const txtIcs = s => String(s || "").replace(/\\n/gi, "\n").replace(/\\([,;\\])/g, "$1").trim();
-  const isoLocal = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  function dataIcs(v) {
-    const m = String(v || "").match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})\d{2}(Z)?)?/);
-    if (!m) return null;
-    if (!m[4]) return { dia: `${m[1]}-${m[2]}-${m[3]}`, hora: null };
-    if (m[6]) { const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])); return { dia: isoLocal(d), hora: `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` }; }
-    return { dia: `${m[1]}-${m[2]}-${m[3]}`, hora: `${m[4]}:${m[5]}` };
-  }
-  function lerIcs(ics) {
-    const linhas = String(ics).replace(/\r?\n[ \t]/g, "").split(/\r?\n/);
-    const out = []; let ev = null;
-    for (const l of linhas) {
-      if (l === "BEGIN:VEVENT") { ev = { exdate: [] }; continue; }
-      if (l === "END:VEVENT") { if (ev) out.push(ev); ev = null; continue; }
-      if (!ev) continue;
-      const i = l.indexOf(":"); if (i < 0) continue;
-      const nome = l.slice(0, i).split(";")[0], val = l.slice(i + 1);
-      if (nome === "EXDATE") val.split(",").forEach(v => { const d = dataIcs(v); if (d) ev.exdate.push(d.dia); });
-      else if (nome === "DTSTART") ev.inicio = dataIcs(val);
-      else if (nome === "DTEND") ev.fim = dataIcs(val);
-      else if (nome === "RECURRENCE-ID") ev.recId = dataIcs(val);
-      else if (nome === "SUMMARY") ev.titulo = txtIcs(val);
-      else if (nome === "LOCATION") ev.local = txtIcs(val);
-      else if (nome === "DESCRIPTION") ev.descricao = txtIcs(val).replace(/<[^>]+>/g, " ").replace(/[ \t]+/g, " ").trim();
-      else if (nome === "UID") ev.uid = val;
-      else if (nome === "RRULE") ev.rrule = Object.fromEntries(val.split(";").map(x => x.split("=")));
-      else if (nome === "STATUS") ev.status = val;
-    }
-    return out.filter(e => e.inicio);
-  }
-  const DIAS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
-  // Datas (AAAA-MM-DD) em que o evento acontece entre "de" e "ate".
-  function ocorrencias(ev, de, ate) {
-    const ini = ev.inicio.dia, r = ev.rrule;
-    if (!r) return ini >= de && ini <= ate ? [ini] : [];
-    const passo = Math.max(1, Number(r.INTERVAL) || 1), limite = Number(r.COUNT) || Infinity;
-    const ateRegra = r.UNTIL ? dataIcs(r.UNTIL).dia : "9999-12-31";
-    const fim = ateRegra < ate ? ateRegra : ate;
-    const d0 = new Date(ini + "T12:00:00"), out = [];
-    let n = 0;
-    const conta = iso => { if (iso < ini || iso > ateRegra) return true; n++; if (n > limite) return false; if (iso >= de && iso <= fim) out.push(iso); return true; };
-    if (r.FREQ === "DAILY") {
-      for (let d = new Date(d0), k = 0; isoLocal(d) <= fim && k < 3000; d.setDate(d.getDate() + passo), k++) if (!conta(isoLocal(d))) break;
-    } else if (r.FREQ === "WEEKLY") {
-      const dias = (r.BYDAY ? r.BYDAY.split(",") : [DIAS[d0.getDay()]]).map(x => DIAS.indexOf(x.slice(-2))).filter(x => x >= 0).sort();
-      const semana = new Date(d0); semana.setDate(semana.getDate() - semana.getDay());
-      outer: for (let k = 0; k < 600; k++, semana.setDate(semana.getDate() + 7 * passo)) {
-        for (const wd of dias) { const d = new Date(semana); d.setDate(d.getDate() + wd); const iso = isoLocal(d); if (iso > fim) break outer; if (!conta(iso)) break outer; }
-      }
-    } else if (r.FREQ === "MONTHLY" || r.FREQ === "YEARLY") {
-      const by = r.BYDAY && r.BYDAY.match(/^(-?\d)(MO|TU|WE|TH|FR|SA|SU)$/);
-      for (let k = 0; k < 600; k++) {
-        const base = new Date(d0.getFullYear(), d0.getMonth(), 1, 12);
-        if (r.FREQ === "MONTHLY") base.setMonth(base.getMonth() + k * passo); else base.setFullYear(base.getFullYear() + k * passo);
-        let d;
-        if (by) { // ex.: 2TU = segunda terça do mês; -1FR = última sexta
-          const wd = DIAS.indexOf(by[2]), nth = Number(by[1]);
-          if (nth > 0) { d = new Date(base); d.setDate(1 + ((wd - d.getDay() + 7) % 7) + (nth - 1) * 7); }
-          else { d = new Date(base.getFullYear(), base.getMonth() + 1, 0, 12); d.setDate(d.getDate() - ((d.getDay() - wd + 7) % 7)); }
-          if (d.getMonth() !== base.getMonth()) continue;
-        } else { d = new Date(base); d.setDate(d0.getDate()); if (d.getMonth() !== base.getMonth()) continue; }
-        const iso = isoLocal(d); if (iso > fim) break; if (!conta(iso)) break;
-      }
-    } else if (ini >= de && ini <= ate) out.push(ini);
-    return out.filter(x => !ev.exdate.includes(x));
-  }
-  function montarEventos(lista) {
-    const de = somaDias(hoje(), -60), ate = somaDias(hoje(), 180), out = [];
-    for (const a of lista) {
-      if (!a.ics) continue;
-      const evs = lerIcs(a.ics);
-      const trocados = new Set(evs.filter(e => e.recId).map(e => `${e.uid}|${e.recId.dia}`));
-      for (const e of evs) {
-        if (e.status === "CANCELLED") continue;
-        const dur = e.fim ? Math.round((new Date(e.fim.dia + "T12:00:00") - new Date(e.inicio.dia + "T12:00:00")) / 864e5) - (e.inicio.hora ? 0 : 1) : 0;
-        for (const dia of ocorrencias(e, de, ate)) {
-          if (!e.recId && trocados.has(`${e.uid}|${dia}`)) continue;
-          out.push({ agenda: a.nome, cor: a.cor, titulo: e.titulo || "(sem título)", dia, hora: e.inicio.hora, horaFim: e.fim && e.fim.hora, ateDia: dur > 0 ? somaDias(dia, dur) : null, local: e.local || "", descricao: e.descricao || "" });
-        }
-      }
-    }
-    return out.sort((a, b) => (a.dia + (a.hora || "00:00")).localeCompare(b.dia + (b.hora || "00:00")));
-  }
   async function carregarAgenda(forcar) {
     if (!forcar && Date.now() - eventosEm < 5 * 60 * 1000) return;
-    try { const r = await api("agenda-google"); agendasInfo = r.agendas || []; eventos = montarEventos(agendasInfo); eventosEm = Date.now(); }
+    try { const r = await api("agenda-google"); agendasInfo = r.agendas || []; eventos = window.P3_ICAL.expandir(agendasInfo, somaDias(hoje(), -60), somaDias(hoje(), 180)); eventosEm = Date.now(); }
     catch (e) { agendasInfo = [{ nome: "Agenda do Google", erro: e.message }]; }
     // Google Tarefas não vem no endereço iCal: lê pela ponte (quando conectada), sem repetir as que nasceram aqui.
     try {
@@ -620,7 +536,7 @@
     await new Promise(r => setTimeout(r, 400));
     editar(document.getElementById("main"), { origem_tipo: origemTipo, origem_id: origemId, tipo: "evento", responsavel: "Eduardo", prioridade: "media", status: "aberta", cobrar_dias: 7, _preencher: true });
   }
-  window.P3_TAREFAS = { linkAgenda, carregar, lerIcs, ocorrencias, montarEventos, agendar };
+  window.P3_TAREFAS = { linkAgenda, carregar, agendar };
   window.P3.register("tarefas", { render });
   // Conta para o menu (atrasadas + vencendo hoje) quando o sistema abre.
   setTimeout(() => { if (window.P3.state.db) carregar().catch(() => {}); }, 2500);
