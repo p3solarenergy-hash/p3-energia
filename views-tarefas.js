@@ -310,21 +310,27 @@
     try { lista = await api("agendas_google"); } catch (e) { return toast(e.message, "bad"); }
     const html = `
       <div class="note" style="margin-bottom:12px;font-size:13px">No Google Agenda (pelo computador): <b>⚙ Configurações → clique na sua agenda (à esquerda) → "Integrar agenda" → "Endereço secreto no formato iCal"</b>. Copie e cole aqui. A plataforma só <b>lê</b> a agenda; o endereço fica guardado só para o admin.</div>
-      ${lista.length ? `<div class="table-wrap"><table><tbody>${lista.map(a => `<tr><td><b>${esc(a.nome)}</b><small>…${esc(String(a.url).slice(-24))}</small></td><td>${a.ativo === 0 ? badge("Desligada", "") : badge("Ligada", "ok")}</td>
-        <td class="right" style="white-space:nowrap"><button type="button" class="btn ghost sm" data-liga="${esc(a.id)}">${a.ativo === 0 ? "Ligar" : "Desligar"}</button><button type="button" class="btn ghost sm danger" data-tira="${esc(a.id)}">Tirar</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nenhuma agenda ligada ainda.</p>`}
+      ${lista.length ? `<div class="table-wrap"><table><tbody>${lista.map(a => `<tr><td><b>${esc(a.nome)}</b><small>…${esc(String(a.url).slice(-24))}</small></td><td>${a.ativo === 0 ? badge("Desligada", "") : badge("Ligada", "ok")} ${a.trabalho === false ? badge("Pessoal", "") : badge("Trabalho", "ok")}</td>
+        <td><select class="sm" data-dono="${esc(a.id)}" aria-label="De quem é esta agenda">${opts([["", "Os dois"], ["Eduardo", "Eduardo"], ["Rafael", "Rafael"]], a.dono || "")}</select></td>
+        <td class="right" style="white-space:nowrap"><button type="button" class="btn ghost sm" data-trab="${esc(a.id)}">${a.trabalho === false ? "É de trabalho" : "É pessoal"}</button><button type="button" class="btn ghost sm" data-liga="${esc(a.id)}">${a.ativo === 0 ? "Ligar" : "Desligar"}</button><button type="button" class="btn ghost sm danger" data-tira="${esc(a.id)}">Tirar</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nenhuma agenda ligada ainda.</p>`}
       <div class="grid-form" style="margin-top:12px"><label class="f">Nome<input name="nome" placeholder="Ex.: Eduardo" value="${lista.length ? "" : "Eduardo"}"></label>
-        <label class="f wide">Endereço secreto no formato iCal<input name="url" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocomplete="off"></label></div>`;
+        <label class="f wide">Endereço secreto no formato iCal<input name="url" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocomplete="off"></label>
+        <label class="f">É de trabalho?<select name="trabalho">${opts([["1", "Sim"], ["0", "Não, é pessoal"]], "1")}</select></label>
+        <label class="f">De quem?<select name="dono">${opts([["", "Os dois"], ["Eduardo", "Eduardo"], ["Rafael", "Rafael"]], "")}</select></label></div>
+      <p class="muted" style="font-size:12.5px;margin:8px 0 0">Agendas pessoais ficam fora da Agenda do Cérebro.</p>`;
     const salvo = modal("Agendas do Google", html, {
       saveLabel: "Ligar agenda",
       onSave: async el => {
         const f = formData(el);
         if (!f.nome.trim() || !f.url.trim()) throw new Error("Preencha o nome e o endereço.");
-        await api("agendas_google", { method: "POST", body: { nome: f.nome.trim(), url: f.url.trim(), ativo: 1 } });
+        await api("agendas_google", { method: "POST", body: { nome: f.nome.trim(), url: f.url.trim(), ativo: 1, trabalho: f.trabalho !== "0", dono: f.dono || null } });
       }
     });
     const bgs = document.querySelectorAll(".modal-bg"), bg = bgs[bgs.length - 1];
     const refazer = async () => { $("[data-x]", bg).click(); await carregarAgenda(true); desenhar(main); agendas(main); };
     $$("[data-liga]", bg).forEach(b => b.onclick = async () => { const a = lista.find(x => x.id === b.dataset.liga); try { await api(`agendas_google/${encodeURIComponent(a.id)}`, { method: "PUT", body: { ativo: a.ativo === 0 ? 1 : 0 } }); await refazer(); } catch (e) { toast(e.message, "bad"); } });
+    $$("[data-trab]", bg).forEach(b => b.onclick = async () => { const a = lista.find(x => x.id === b.dataset.trab); try { await api(`agendas_google/${encodeURIComponent(a.id)}`, { method: "PUT", body: { trabalho: a.trabalho === false } }); await refazer(); } catch (e) { toast(e.message, "bad"); } });
+    $$("[data-dono]", bg).forEach(s => s.onchange = async () => { try { await api(`agendas_google/${encodeURIComponent(s.dataset.dono)}`, { method: "PUT", body: { dono: s.value || null } }); await refazer(); } catch (e) { toast(e.message, "bad"); } });
     $$("[data-tira]", bg).forEach(b => b.onclick = async () => { if (!await confirmar("Tirar agenda", "A plataforma para de ler esta agenda (nada muda no Google).", "Tirar")) return; try { await api(`agendas_google/${encodeURIComponent(b.dataset.tira)}`, { method: "DELETE" }); await refazer(); } catch (e) { toast(e.message, "bad"); } });
     if (await salvo) { toast("Agenda ligada. Lendo os compromissos…", "ok"); await carregarAgenda(true); desenhar(main); }
   }
