@@ -198,7 +198,7 @@ hr.sep { border: 0; border-top: 1px solid var(--line-2); margin: 14px 0; }
   /* Celular: abas fixas embaixo, como app; "Mais" abre o menu completo. */
   .mobile-top { padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
   .mobile-top .logo-p3 { height: 26px; }
-  .abas-app { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; background: var(--panel); border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); box-shadow: 0 -2px 12px rgba(0,0,0,.06); }
+  .abas-app { display: grid; grid-template-columns: repeat(6, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; background: var(--panel); border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); box-shadow: 0 -2px 12px rgba(0,0,0,.06); }
   .abas-app a, .abas-app button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 11px; font-weight: 600; text-decoration: none; border-radius: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .abas-app .ic { font-size: 19px; line-height: 1.1; }
   .abas-app a.on { color: var(--brand); background: var(--panel-2); } .abas-app a.on .ic { color: var(--brand); }

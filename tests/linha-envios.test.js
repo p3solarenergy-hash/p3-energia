@@ -132,3 +132,14 @@ test("repasse pago na nota traz a data de repasse_em", () => {
   assert.equal(i.prova.origem, "nota");
   assert.equal(i.prova.quando, "2026-11-20");
 });
+
+test("NF lançada mas falta o boleto da NF: emissão fica com a data da regra e atrasada, dizendo o que falta", () => {
+  const nota = { id: "np", regra_id: "nr_prisma", competencia: "2026-11", referencia: "2026-10", status: "emitida", numero: "12", data_emissao: "2026-11-05" };
+  const r = L.montarLinha(base(), extra({ notas: [nota] }), HOJE);
+  const i = achar(r, "emissao", "2026-10", PRISMA);
+  assert.equal(i.feito, false);
+  assert.equal(i.data, "2026-11-05");
+  assert.equal(i.atrasado, true);
+  assert.deepEqual(i.falta, ["Boleto da NF"]);
+  assert.ok(r.grupos.atrasado.includes(i));
+});
