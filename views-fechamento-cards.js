@@ -183,7 +183,7 @@
     $$("[data-edcusto]", main).forEach(b => b.onclick = tentar(async () => { await window.P3.editarCusto(db().custos.find(x => x.id === b.dataset.edcusto)); await atualizar(); }));
     $$("[data-emitir]", main).forEach(b => b.onclick = tentar(async () => {
       const r = extra.regras.find(x => x.id === b.dataset.emitir);
-      await window.P3.notas.editarNf(main, window.P3.notas.novaDaRegra(r, M.addMonths(comp, 1)));
+      await window.P3.notas.editarNf(main, window.P3.notas.novaDaRegra(r, M.addMonths(comp, FC.atrasoNf(r.cliente_id ? db().by.clientes.get(r.cliente_id) : null))));
     }));
     $$("[data-vernf]", main).forEach(b => b.onclick = tentar(async () => { await window.P3.notas.editarNf(main, extra.notas.find(x => x.id === b.dataset.vernf)); }));
     $$("[data-repassei]", main).forEach(b => b.onclick = tentar(async () => {
