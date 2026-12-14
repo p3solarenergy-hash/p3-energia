@@ -65,10 +65,9 @@
         for (const p of card.passos) {
           if (!PASSOS.includes(p.id)) continue;
           const pv = prova(card, p, comp, extra);
-          // Emissão sem prazo (nota já lançada; pode faltar só o boleto da NF): usa o dia da regra no mês da nota,
-          // para saber se é recente (feito) ou se já venceu (falta o boleto).
+          // Passo feito sem prazo (nota já lançada): usa o dia da regra no mês da nota, para saber se é recente.
           let data = p.prazo || null;
-          if (!data && p.id === "emissao") {
+          if (!data && p.feito && p.id === "emissao") {
             const nota = (card.notas || [])[0], regra = nota && (card.regras || []).find(r => r.id === nota.regra_id);
             if (nota && nota.competencia) data = `${nota.competencia}-${String(Math.min((regra && Number(regra.dia)) || 1, 28)).padStart(2, "0")}`;
           }
@@ -76,7 +75,7 @@
             : nomesDe(extra.contatos, "cliente_id", [card.cliente_id]);
           itens.push({
             data, chave: card.chave, cliente_id: card.cliente_id, titulo: card.titulo, passo: p.id,
-            rotulo: `${p.rotulo} de ${mesCurto(comp)}`, referencia: comp, feito: !!p.feito, atrasado: !p.feito && (!!p.atrasado || (!!data && data < hoje)), para, prova: pv,
+            rotulo: `${p.rotulo} de ${mesCurto(comp)}`, referencia: comp, feito: !!p.feito, atrasado: !!p.atrasado, para, prova: pv,
             falta: p.feito ? [] : (p.itens || []).filter(x => !x.feito).map(x => x.rotulo)
           });
         }

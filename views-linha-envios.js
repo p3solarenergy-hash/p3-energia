@@ -110,18 +110,18 @@
     if (i.feito) {
       const p = i.prova || {};
       const txt = p.origem === "whatsapp" ? "visto no WhatsApp" : p.origem === "nota" ? p.texto : "marcado por você";
-      return `✅ ${p.quando ? `${ddmm(p.quando)} — ` : ""}${esc(txt)}`;
+      return `✅ ${p.quando ? `${esc(ddmm(p.quando))} — ` : ""}${esc(txt)}`;
     }
     const falta = (i.falta || []).length ? ` <small class="muted">falta ${esc(i.falta.join(", "))}</small>` : "";
     if (!i.data) return `<span class="muted">sem prazo</span>${falta}`;
-    if (i.atrasado || i.data < hoje) { const d = diasEntre(i.data, hoje); return badge(`atrasado ${d} dia${d === 1 ? "" : "s"}`, "bad") + falta; }
+    if (i.atrasado) { const d = diasEntre(i.data, hoje); return badge(`atrasado ${d} dia${d === 1 ? "" : "s"}`, "bad") + falta; }
     if (i.data === hoje) return badge("vence hoje", "warn") + falta;
     return badge("falta", "warn") + falta;
   }
 
   function itemHtml(i) {
-    const mais = vistosDoItem(i).map(v => `<small style="display:block" class="muted">📎 ${esc(TIPO[v.tipo] || v.tipo)} visto no WhatsApp ${ddmm(diaDoAviso(v.em))}${v.contato ? ` — ${esc(v.contato)}` : ""}</small>`).join("");
-    return `<tr><td style="white-space:nowrap"><b>${ddmm(i.data)}</b></td><td>${esc(i.titulo)}</td>
+    const mais = vistosDoItem(i).map(v => `<small style="display:block" class="muted">📎 ${esc(TIPO[v.tipo] || v.tipo)} visto no WhatsApp ${esc(ddmm(diaDoAviso(v.em)))}${v.contato ? ` — ${esc(v.contato)}` : ""}</small>`).join("");
+    return `<tr><td style="white-space:nowrap"><b>${esc(ddmm(i.data))}</b></td><td>${esc(i.titulo)}</td>
       <td>${esc(i.rotulo)}</td><td>${i.para.length ? esc(i.para.join(", ")) : `<span class="muted">—</span>`}</td>
       <td>${situacao(i)}${mais}</td>
       <td class="right"><a class="btn ghost sm" href="#/fechar/${encodeURIComponent(i.referencia)}/${encodeURIComponent(i.chave)}">Abrir card</a></td></tr>`;
@@ -130,7 +130,7 @@
   function sugestaoHtml(v) {
     const quem = v.contato || (v.cliente_id ? window.P3.nomeCliente(v.cliente_id) : window.P3.nomeDono(v.dono_id));
     const ref = v.referencia ? ` — referente a ${esc(mesCurto(v.referencia))}?` : "";
-    return `<tr><td><b>${esc(quem)}</b> mandou ${esc(TIPO[v.tipo] || v.tipo)}${v.arquivo_nome ? ` <small class="muted">(${esc(v.arquivo_nome)})</small>` : ""} ${ddmm(diaDoAviso(v.em))}${ref}</td>
+    return `<tr><td><b>${esc(quem)}</b> mandou ${esc(TIPO[v.tipo] || v.tipo)}${v.arquivo_nome ? ` <small class="muted">(${esc(v.arquivo_nome)})</small>` : ""} ${esc(ddmm(diaDoAviso(v.em)))}${ref}</td>
       <td class="right" style="white-space:nowrap"><button class="btn sm primary" data-sim="${esc(v.id)}">${v.tipo === "repasse" ? "É repasse" : "É pagamento"}</button>
       <button class="btn ghost sm" data-nao="${esc(v.id)}">Não é</button></td></tr>`;
   }
@@ -146,7 +146,9 @@
         const p = c.passos.find(x => x.id === passo);
         if (!p) continue;
         const pendente = passo === "repasse" ? !p.repassado : !p.feito;
-        if (pendente) out.push({ mes, card: c, passo: p });
+        // Repasse pela nota: sem nota de repasse lançada (e ainda não paga) não há o que marcar.
+        const semNota = passo === "repasse" && !p.manual && !c.notas.some(x => x.repasse_status !== "pago" && Number((c.regras.find(r => r.id === x.regra_id) || {}).repasse) === 1);
+        if (pendente) out.push({ mes, card: c, passo: p, semNota });
       }
     }
     return out;
@@ -181,19 +183,22 @@
       return false;
     }
     const valor = c => v.tipo === "repasse" ? c.valores.repasse : c.valores.cobrar;
-    const html = `<p style="margin:0 0 10px">${esc(v.contato || "")} · ${esc(TIPO[v.tipo] || v.tipo)} de ${ddmm(diaDoAviso(v.em))}${v.arquivo_nome ? ` <small class="muted">(${esc(v.arquivo_nome)})</small>` : ""}</p>
-      <label class="f">Card e mês de referência<select id="lnCand">${cands.map((x, k) => `<option value="${k}">${esc(x.card.titulo)} — ${esc(mesCurto(x.mes))} · ${esc(fmt.brl(valor(x.card)))}</option>`).join("")}</select></label>
+    const padrao = cands.findIndex(x => !x.semNota);
+    if (padrao < 0) { toast("O repasse deste dono é marcado na nota: lance o boleto/NF do mês antes.", "bad"); return false; }
+    const html = `<p style="margin:0 0 10px">${esc(v.contato || "")} · ${esc(TIPO[v.tipo] || v.tipo)} de ${esc(ddmm(diaDoAviso(v.em)))}${v.arquivo_nome ? ` <small class="muted">(${esc(v.arquivo_nome)})</small>` : ""}</p>
+      <label class="f">Card e mês de referência<select id="lnCand">${cands.map((x, k) => `<option value="${k}"${x.semNota ? " disabled" : ""}${k === padrao ? " selected" : ""}>${esc(x.card.titulo)} — ${esc(mesCurto(x.mes))} · ${x.semNota ? "lance a nota antes" : esc(fmt.brl(valor(x.card)))}</option>`).join("")}</select></label>
       <label class="f" style="margin-top:8px">Data do ${v.tipo === "repasse" ? "repasse" : "pagamento"}<input type="date" id="lnDia" value="${esc(diaDoAviso(v.em) || hojeBr())}"></label>
-      <p class="muted" style="margin:8px 0 0;font-size:12.5px">Grava o mesmo que o botão do card no Fechamento.</p>`;
+      <p class="muted" style="margin:8px 0 0;font-size:12.5px">A data vem da mensagem do WhatsApp; ajuste se o ${v.tipo === "repasse" ? "repasse" : "pagamento"} foi em outro dia. Grava o mesmo que o botão do card no Fechamento.</p>`;
     return modal(`Confirmar ${quem}`, html, {
       saveLabel: "Confirmar", onSave: async bg => {
         const cand = cands[Number($("#lnCand", bg).value)];
+        if (!cand || cand.semNota) throw new Error("Lance o boleto/NF deste mês antes de marcar o repasse.");
         const dia = $("#lnDia", bg).value || hojeBr();
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw new Error("Data inválida.");
         // Primeiro a marca; só depois o aviso vira "confirmado" (se a marca falhar, o aviso continua aqui).
         const msg = await gravarPasso(cand, dia);
         await api(`envios_vistos/${encodeURIComponent(v.id)}`, { method: "PUT", body: { situacao: "confirmado", marcado_em: hojeBr() } });
-        toast(msg, "ok");
+        toast(cand.passo.id === "repasse" && !cand.passo.textoEnviado ? `${msg.replace(/\.$/, "")} — falta o texto do dono.` : msg, "ok");
         return true;
       }
     });

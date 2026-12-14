@@ -186,9 +186,11 @@
             const nota = notaDoMes(notas, r, comp);
             if (nota) card.notas.push(nota);
             const emissao = r.dia ? dia(nota ? nota.competencia : motor.addMonths(comp, 1), r.dia) : null;
-            if (!nota && emissao && (!prazo || emissao < prazo)) prazo = emissao;
+            // Prazo enquanto falta algo da regra: a nota, ou só o boleto da NF (então no dia da regra no mês da nota).
+            const boletoNf = Number(r.com_boleto) ? !!marcaDe(marcas, g.chave, comp, "boleto_nf") : true;
+            if ((!nota || !boletoNf) && emissao && (!prazo || emissao < prazo)) prazo = emissao;
             itens.push({ rotulo: ehBoleto(r) ? "Boleto" : r.emitente === "dono" ? "NF do dono" : "NF da P3", feito: !!nota, regra_id: r.id });
-            if (Number(r.com_boleto)) itens.push({ rotulo: "Boleto da NF", feito: !!marcaDe(marcas, g.chave, comp, "boleto_nf"), manual: true, regra_id: r.id });
+            if (Number(r.com_boleto)) itens.push({ rotulo: "Boleto da NF", feito: boletoNf, manual: true, regra_id: r.id });
           }
           passos.push({ id: "emissao", rotulo: "NF / boleto emitido", feito: itens.every(i => i.feito), manual: false, prazo, itens, detalhe: "" });
           // Com a nota lançada, a cobrança é a da nota. O repasse desconta do valor da nota tudo o que o cálculo de hoje

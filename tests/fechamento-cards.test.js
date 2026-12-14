@@ -305,3 +305,18 @@ test("prazoPagamento: boleto, NF, vários, sem regra", () => {
   assert.equal(FC.prazoPagamento([{ tipo: "nf", dia: 5 }, { tipo: "nf", dia: 5 }], "2026-11"), "2026-12-15");
   assert.equal(FC.prazoPagamento([], "2026-11"), "2026-12-15");
 });
+
+test("NF lançada sem o boleto da NF: emissão ganha prazo no dia da regra do mês da nota e fica atrasada", () => {
+  const nota = { id: "np", regra_id: "nr_prisma", competencia: "2026-11", referencia: "2026-10", status: "emitida", numero: "12" };
+  const c = card(FC.montarCards(base(), "2026-10", extra({ notas: [nota], hoje: "2026-12-14" })), "cli:c_prisma|u1");
+  const p = passo(c, "emissao");
+  assert.equal(p.feito, false);
+  assert.equal(p.prazo, "2026-11-05");
+  assert.equal(p.atrasado, true);
+  assert.equal(c.estado, "atrasado");
+  // com o boleto da NF marcado, o passo fecha e não tem prazo
+  const marcas = [{ chave: "cli:c_prisma|u1", competencia: "2026-10", passo: "boleto_nf", feito_em: "2026-11-06" }];
+  const p2 = passo(card(FC.montarCards(base(), "2026-10", extra({ notas: [nota], marcas, hoje: "2026-12-14" })), "cli:c_prisma|u1"), "emissao");
+  assert.equal(p2.feito, true);
+  assert.equal(p2.prazo, null);
+});
