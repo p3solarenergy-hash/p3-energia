@@ -123,3 +123,12 @@ test("itens ordenados por data", () => {
   const datas = L.montarLinha(base(), extra(), HOJE).itens.map(i => i.data || "9999");
   assert.deepEqual(datas, [...datas].sort());
 });
+
+test("repasse pago na nota traz a data de repasse_em", () => {
+  const nota = { id: "n1", regra_id: "nr_norton", competencia: "2026-11", referencia: "2026-10", status: "emitida", repasse_status: "pago", repasse_em: "2026-11-20" };
+  const envios = [{ tipo: "dono", dono_id: "d_ots", referencia: "2026-10" }];
+  const i = achar(L.montarLinha(base(), extra({ notas: [nota], envios }), HOJE), "repasse", "2026-10", NORTON);
+  assert.equal(i.feito, true);
+  assert.equal(i.prova.origem, "nota");
+  assert.equal(i.prova.quando, "2026-11-20");
+});

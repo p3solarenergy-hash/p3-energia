@@ -39,19 +39,19 @@
     if (p.id === "emissao") {
       const nota = (card.notas || [])[0];
       if (!nota) return { quando: null, origem: "marcado", texto: "marcado" };
-      const quando = dia10(nota.emitida_em || nota.data_emissao || nota.data);
+      const quando = dia10(nota.data_emissao);
       return { quando, origem: "nota", texto: nota.numero ? `NF ${nota.numero}` : "nota lançada" };
     }
     const marca = (extra.marcas || []).find(x => x.chave === card.chave && x.competencia === comp && x.passo === p.id);
     if (marca) return { quando: dia10(marca.feito_em), origem: "marcado", texto: "marcado" };
     if (p.id === "repasse") {
       const pagas = (card.notas || []).filter(x => x.repasse_status === "pago");
-      if (pagas.length) return { quando: dia10(pagas[0].repasse_pago_em || pagas[0].repasse_data), origem: "nota", texto: "repasse pago na nota" };
+      if (pagas.length) return { quando: dia10(pagas[0].repasse_em), origem: "nota", texto: "repasse pago na nota" };
     }
     return { quando: null, origem: "marcado", texto: "marcado" };
   }
 
-  const nomesDe = (lista, campo, ids) => (lista || []).filter(c => ids.some(id => id && c[campo] === id)).map(c => c.nome);
+  const nomesDe = (lista, campo, ids) => [...new Set((lista || []).filter(c => ids.some(id => id && c[campo] === id)).map(c => c.nome))];
 
   function montarLinha(db, extra, hoje) {
     extra = extra || {};
