@@ -40,11 +40,15 @@
 
   async function lerGoogle() {
     const h = hoje();
-    const r = await tentar("google", () => api("agenda-google?trabalho=1"));
-    if (!r) return fontes.google || [];
-    const agendas = (r.agendas || []).filter(a => a.trabalho !== false); // o servidor já filtra; aqui é só garantia
-    googleProblemas = agendas.filter(a => a.erro).map(a => a.nome || "agenda");
-    const oc = window.P3_ICAL.expandir(agendas, somaDias(h, -60), somaDias(h, 180));
+    // Um .ics ruim também cai aqui dentro: vira o aviso do Google e fica o que já estava na tela.
+    const oc = await tentar("google", async () => {
+      const r = await api("agenda-google?trabalho=1");
+      const agendas = ((r && r.agendas) || []).filter(a => a.trabalho !== false); // o servidor já filtra; aqui é só garantia
+      const lista = window.P3_ICAL.expandir(agendas, somaDias(h, -60), somaDias(h, 180));
+      googleProblemas = agendas.filter(a => a.erro).map(a => a.nome || "agenda");
+      return lista;
+    });
+    if (!oc) return fontes.google || [];
     googleRaw = new Map();
     for (const g of oc) { const id = `google:${g.uid}:${g.dia}:${g.hora || ""}`; if (!googleRaw.has(id)) googleRaw.set(id, g); }
     return oc;
@@ -67,30 +71,32 @@
   }
 
   // Uma carga por sessão de cada vez: quem chama no meio só pede mais uma volta, que roda logo depois.
-  // Cada volta que chega desenha sozinha.
-  async function carregarTudo(v) {
-    if (carga && carga.v === v) { carga.deNovo = true; return; }
-    const c = carga = { v, deNovo: true, fila: [] };
+  // Cada volta que chega desenha sozinha. soTabelas: relê só as tabelas do Realtime (Google, fechamento e
+  // usinas ficam com a primeira carga e os relógios).
+  async function carregarTudo(v, soTabelas = false) {
+    if (carga && carga.v === v) { carga.deNovo = true; if (!soTabelas) carga.tudo = true; return; }
+    const c = carga = { v, deNovo: true, tudo: !soTabelas, fila: [] };
     try {
       while (c.deNovo && v === vez) {
-        c.deNovo = false;
-        if (!await carregarUmaVez(v, c)) return;
+        const tudo = c.tudo;
+        c.deNovo = false; c.tudo = false;
+        if (!await carregarUmaVez(v, c, tudo)) return;
         pronta = true;
         if (viva(v)) desenhar();
       }
     } finally { if (carga === c) carga = null; }
   }
 
-  async function carregarUmaVez(v, c) {
-    const listas = Object.keys(ROTAS);
+  async function carregarUmaVez(v, c, tudo) {
+    const listas = tudo ? Object.keys(ROTAS) : Object.values(TABELAS);
     const [lidas, google, fechamento] = await Promise.all([
       Promise.all(listas.map(k => tentar(k, () => api(ROTAS[k])))),
-      lerGoogle(), lerFechamento(),
-      grupos.size ? null : api("cerebro/grupos").then(gs => { grupos = new Map((gs || []).map(g => [g.jid, g.nome])); }).catch(() => {})
+      tudo ? lerGoogle() : null, tudo ? lerFechamento() : null,
+      !tudo || grupos.size ? null : api("cerebro/grupos").then(gs => { grupos = new Map((gs || []).map(g => [g.jid, g.nome])); }).catch(() => {})
     ]);
     if (v !== vez) return false;
     listas.forEach((k, i) => { fontes[k] = lidas[i] || fontes[k] || []; });
-    Object.assign(fontes, { google, fechamento });
+    if (tudo) Object.assign(fontes, { google, fechamento });
     for (const [k, ev] of c.fila) fontes[k] = aplicar(fontes[k], ev); // o que mudou enquanto as listas vinham
     c.fila = [];
     montar();
@@ -149,8 +155,8 @@
       if (v !== vez || meu !== canal) return;
       const antes = aoVivo; aoVivo = estado;
       if (!viva(v)) return;
-      // Ligou (inclusive a primeira vez): relê tudo, porque o que mudou antes do canal abrir não chega por ele.
-      if (estado === "ligado" && antes === "caido") carregarTudo(v);
+      // Ligou (inclusive a primeira vez): relê as tabelas, porque o que mudou antes do canal abrir não chega por ele.
+      if (estado === "ligado" && antes === "caido") carregarTudo(v, true).catch(e => console.error(e));
       if (estado !== antes) desenhar();
     });
   }
