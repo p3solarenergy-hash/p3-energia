@@ -71,6 +71,12 @@ test("hoje: google sem link não é clicável; ações só no whatsapp", () => {
   assert.doesNotMatch(html, /data-ag-feito/);
 });
 
+test("hoje: google ganha data-ag-info (balão com local e descrição), sem data-ag-item", () => {
+  const html = T.hoje([it({ id: "google:u:2026-12-14:15:00", fonte: "google", titulo: "Call", hora: "15:00", link: null })], ctx());
+  assert.match(html, /data-ag-info="google:u:2026-12-14:15:00"/);
+  assert.doesNotMatch(html, /data-ag-item="google:/);
+});
+
 test("hoje: janela de horas amplia com item fora de 07h–20h", () => {
   const html = T.hoje([it({ id: "tarefa:1", titulo: "Cedo", hora: "05:30", quem: "Eduardo" })], ctx());
   assert.match(html, />05h</);

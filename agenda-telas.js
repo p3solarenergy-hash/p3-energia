@@ -44,7 +44,8 @@
     if (ctx.novos && ctx.novos.has(i.id)) c.push("ag-novo");
     return c.join(" ");
   }
-  const clique = (i, esc) => (i.link ? ` data-ag-item="${esc(i.id)}"` : "");
+  // Item com link abre a tela dele; Google (sem link) abre só um balão com local e descrição.
+  const clique = (i, esc) => (i.link ? ` data-ag-item="${esc(i.id)}"` : i.fonte === "google" ? ` data-ag-info="${esc(i.id)}"` : "");
   const ponto = i => `<span class="ag-ponto ag-f-${i.fonte}"></span>`;
   function acoes(i, esc) {
     if (i.fonte !== "whatsapp") return "";

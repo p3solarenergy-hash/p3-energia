@@ -505,7 +505,7 @@ tr.grupo td { background: var(--panel-2); font-size: 13px; padding-top: 10px; }
 .ag-vazio-txt { margin: 0; color: var(--muted); font-size: 12.5px; }
 .ag-li { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-bottom: 1px solid var(--line-2); font-size: 12.5px; }
 .ag-li:last-child { border-bottom: 0; }
-.ag-li[data-ag-item], .ag-item[data-ag-item], .ag-chip[data-ag-item], .ag-grande[data-ag-item], [data-ag-dia] { cursor: pointer; }
+.ag-li[data-ag-item], .ag-item[data-ag-item], .ag-chip[data-ag-item], .ag-grande[data-ag-item], [data-ag-info], [data-ag-dia] { cursor: pointer; }
 .ag-li-atrasado { color: var(--bad); }
 .ag-li-conflito { color: var(--warn); font-weight: 600; }
 .ag-ponto { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ag-cor); }
