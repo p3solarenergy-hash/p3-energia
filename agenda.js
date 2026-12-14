@@ -65,9 +65,9 @@
     }
 
     for (const o of lista(f.obras)) {
-      if (cancelado(o.status)) continue;
+      if (cancelado(o.status) || o.status === "orcamento") continue; // orçamento é proposta, não obra marcada
       add({ id: `obra:${o.id}`, fonte: "obra", titulo: `Obra ${o.nome || ""}`, dia: dataDe(o.data_inicio) || dataDe(o.data_fim), ateDia: dataDe(o.data_fim), tipo: "compromisso",
-        feito: o.status === "concluida", link: { rota: "obras", id: o.id } });
+        feito: (o.status || "concluida") === "concluida", link: { rota: "obras", id: o.id } });
     }
 
     for (const l of lista(f.laudos)) {

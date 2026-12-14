@@ -248,3 +248,12 @@ test("responsável fora de Eduardo/Rafael vira 'os dois'", () => {
   const r = A.montar({ tarefas: [{ id: "t1", titulo: "A", prazo: "2026-12-15", responsavel: "Fulano" }, { id: "t2", titulo: "B", prazo: "2026-12-15", responsavel: "rafael" }] });
   assert.deepEqual(r.map(i => i.quem), [null, "Rafael"]);
 });
+
+test("obra sem status conta como concluída (regra da tela de obras)", () => {
+  const [o] = A.montar({ obras: [{ id: "o1", nome: "X", data_inicio: "2026-12-15", status: null }] });
+  assert.equal(o.feito, true);
+});
+
+test("obra em orçamento fica fora da agenda", () => {
+  assert.deepEqual(A.montar({ obras: [{ id: "o1", nome: "X", data_inicio: "2026-12-15", status: "orcamento" }] }), []);
+});
