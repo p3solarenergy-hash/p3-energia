@@ -235,3 +235,16 @@ test("calor: itens por dia do mês, contando dias de obra", () => {
   });
   assert.deepEqual(A.calor(itens, "2026-12"), { "2026-12-01": 1, "2026-12-02": 2 });
 });
+
+test("linhas canceladas ficam de fora", () => {
+  const r = A.montar({
+    contas: [{ id: "c1", descricao: "X", valor: 1, vencimento: "2026-12-15", status: "cancelado", tipo: "pagar" }],
+    obras: [{ id: "o1", nome: "Y", data_inicio: "2026-12-15", status: "cancelada" }],
+  });
+  assert.deepEqual(r, []);
+});
+
+test("responsável fora de Eduardo/Rafael vira 'os dois'", () => {
+  const r = A.montar({ tarefas: [{ id: "t1", titulo: "A", prazo: "2026-12-15", responsavel: "Fulano" }, { id: "t2", titulo: "B", prazo: "2026-12-15", responsavel: "rafael" }] });
+  assert.deepEqual(r.map(i => i.quem), [null, "Rafael"]);
+});
