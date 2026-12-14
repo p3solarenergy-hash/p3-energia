@@ -12,25 +12,58 @@
 form{background:#fff;padding:28px 24px;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.08);width:min(340px,calc(100vw - 32px));box-sizing:border-box}
 .lp{height:46px;width:auto;display:block}.lp .lg-a{fill:#7b934a}.lp .lg-b{fill:#9aae2e}
 h1{font-size:18px;margin:14px 0 4px}p{margin:0 0 18px;color:#5b6b61;font-size:14px}input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #cdd6cf;border-radius:8px;font-size:16px;margin-bottom:10px}
-button{margin-top:2px;width:100%;padding:12px;border:0;border-radius:8px;background:#53663a;color:#fff;font-size:15px;font-weight:600;cursor:pointer}button:disabled{opacity:.6}.e{color:#b3261e;font-size:14px;margin-top:10px}</style></head>
-<body><form id="f"><svg class="lp" viewBox="129 169 1743 757" role="img" aria-label="P3 Energy"><path class="lg-a" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path class="lg-b" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect class="lg-b" x="1061" y="461" width="636" height="162"/><text class="lg-a" x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg><h1>Gestão de Usinas</h1><p>Entre com o seu e-mail e senha.</p>
+button{margin-top:2px;width:100%;padding:12px;border:0;border-radius:8px;background:#53663a;color:#fff;font-size:15px;font-weight:600;cursor:pointer}button:disabled{opacity:.6}.e{color:#b3261e;font-size:14px;margin-top:10px}.ok{color:#2e6b2e}.lk{display:block;margin:14px auto 0;font-size:14px;color:#53663a;text-align:center;background:none;padding:0;width:auto;font-weight:400;text-decoration:underline}[hidden]{display:none!important}</style></head>
+<body><form id="f"><svg class="lp" viewBox="129 169 1743 757" role="img" aria-label="P3 Energy"><path class="lg-a" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path class="lg-b" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect class="lg-b" x="1061" y="461" width="636" height="162"/><text class="lg-a" x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg><h1 id="t">Gestão de Usinas</h1><p id="sub">Entre com o seu e-mail e senha.</p>
 <input type="email" id="email" placeholder="E-mail" autocomplete="username" required autofocus>
 <input type="password" id="senha" placeholder="Senha" autocomplete="current-password" required>
-<button id="b">Entrar</button><div class="e" id="e" role="alert"></div></form>
+<input type="password" id="senha2" placeholder="Repita a senha" autocomplete="new-password" hidden>
+<button id="b">Entrar</button><button type="button" class="lk" id="esqueci">Esqueci minha senha</button><div class="e" id="e" role="alert"></div></form>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
 <script>
+// Link do convite ou de "esqueci minha senha": o Supabase volta para cá com type=invite/recovery no endereço.
+// Guardado antes de criar o cliente, que limpa o endereço ao ler a sessão.
+const criarSenha = /type=(invite|recovery)/.test(location.hash);
 const sb = supabase.createClient(P3_CONFIG.url, P3_CONFIG.chave);
-const erro = t => { document.getElementById("e").textContent = t; };
+const $ = id => document.getElementById(id);
+const erro = (t, ok) => { $("e").textContent = t; $("e").className = ok ? "e ok" : "e"; };
 // Cada perfil vai para a sua tela: P3 → gestão; dono e cliente → portal.
 const destino = async () => { const r = await sb.rpc("meu_perfil"); const p = r.data && r.data[0]; return p ? (p.papel === "admin" ? "index.html" : "portal.html") : null; };
-sb.auth.getSession().then(async ({ data }) => { if (data.session) { const d = await destino(); if (d) location.href = d; } });
-document.getElementById("f").onsubmit = async ev => {
+const modoSenha = () => {
+  $("t").textContent = "Crie a sua senha"; $("sub").textContent = "Escolha uma senha com pelo menos 8 caracteres.";
+  $("email").hidden = true; $("email").required = false; $("esqueci").hidden = true;
+  $("senha").placeholder = "Nova senha"; $("senha").autocomplete = "new-password";
+  $("senha2").hidden = false; $("senha2").required = true; $("b").textContent = "Salvar senha e entrar";
+  $("senha").focus();
+};
+sb.auth.getSession().then(async ({ data }) => {
+  if (!data.session) { if (criarSenha) erro("Este link expirou. Peça um novo à P3 ou use \"Esqueci minha senha\"."); return; }
+  if (criarSenha) return modoSenha();
+  const d = await destino(); if (d) location.href = d;
+});
+$("esqueci").onclick = async () => {
+  const email = $("email").value.trim();
+  if (!email) { erro("Escreva o seu e-mail acima e clique de novo."); $("email").focus(); return; }
+  $("esqueci").disabled = true;
+  const r = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split("#")[0].split("?")[0] });
+  $("esqueci").disabled = false;
+  if (r.error) return erro("Não deu para mandar o e-mail agora. Tente de novo em alguns minutos.");
+  erro("Se o e-mail tiver acesso, chega um link para criar a senha nova.", true);
+};
+$("f").onsubmit = async ev => {
   ev.preventDefault();
-  const b = document.getElementById("b");
+  const b = $("b");
   b.disabled = true; erro("");
-  const r = await sb.auth.signInWithPassword({ email: document.getElementById("email").value.trim(), password: document.getElementById("senha").value });
-  if (r.error) { erro("E-mail ou senha incorretos."); b.disabled = false; return; }
+  if (!$("senha2").hidden) {
+    const a = $("senha").value;
+    if (a.length < 8) { erro("A senha precisa de pelo menos 8 caracteres."); b.disabled = false; return; }
+    if (a !== $("senha2").value) { erro("As duas senhas não são iguais."); b.disabled = false; return; }
+    const u = await sb.auth.updateUser({ password: a });
+    if (u.error) { erro("Não deu para salvar a senha. Peça um link novo."); b.disabled = false; return; }
+  } else {
+    const r = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("senha").value });
+    if (r.error) { erro("E-mail ou senha incorretos."); b.disabled = false; return; }
+  }
   const d = await destino();
   if (!d) { await sb.auth.signOut(); erro("Este acesso está desativado. Fale com a P3."); b.disabled = false; return; }
   location.href = d;
