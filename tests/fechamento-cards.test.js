@@ -48,6 +48,20 @@ test("nota com referencia do mês marca emissão; sem referencia usa competênci
   assert.equal(passo(outroMes, "emissao").feito, false);
 });
 
+test("prisma paga 2 meses depois (rel_atraso 2): nota sem referencia de dez é do mês de out", () => {
+  const nota = { id: "nf_p", regra_id: "nr_prisma", tipo: "nf", emitente: "p3", usina_ids: ["u1"], competencia: "2026-12", status: "emitida", valor: 4000 };
+  const out = card(FC.montarCards(base(), "2026-10", extra({ notas: [nota] })), "cli:c_prisma|u1");
+  assert.equal(passo(out, "emissao").itens[0].feito, true);
+  assert.equal(out.valores.cobrar, 4000);
+  assert.equal(passo(out, "cliente_pagou").prazo, "2026-12-15");
+  const nov = card(FC.montarCards(base(), "2026-11", extra({ notas: [nota] })), "cli:c_prisma|u1");
+  assert.equal(passo(nov, "emissao").itens[0].feito, false);
+  assert.equal(FC.atrasoNf({ rel_atraso: 2 }), 2);
+  assert.equal(FC.atrasoNf({}), 1);
+  assert.equal(FC.atrasoNf(null), 1);
+  assert.equal(FC.prazoPagamento([{ tipo: "nf", dia: 5 }], "2026-10", 2), "2026-12-15");
+});
+
 test("prisma: emissão com dois itens (NF e boleto)", () => {
   const c = card(FC.montarCards(base(), "2026-11", extra()), "cli:c_prisma|u1");
   assert.equal(passo(c, "emissao").itens.length, 2);
@@ -275,8 +289,8 @@ test("prazo do pagamento: boleto no dia da regra, NF dia + 10, sem regra dia 15;
   const norton = card(cs, "cli:c_norton|u2+u4"), prisma = card(cs, "cli:c_prisma|u1"), star = card(cs, "cli:c_star|us_rodney"), tv = card(cs, "cli:c_tv|u_miro");
   assert.equal(passo(norton, "cliente_pagou").prazo, "2026-12-25");
   assert.equal(passo(norton, "repasse").prazo, "2026-12-30");
-  assert.equal(passo(prisma, "cliente_pagou").prazo, "2026-12-15");
-  assert.equal(passo(prisma, "repasse").prazo, "2026-12-20");
+  assert.equal(passo(prisma, "cliente_pagou").prazo, "2027-01-15"); // Prisma paga 2 meses depois (rel_atraso 2)
+  assert.equal(passo(prisma, "repasse").prazo, "2027-01-20");
   assert.equal(passo(star, "cliente_pagou").prazo, "2026-12-15");
   assert.equal(passo(star, "repasse").prazo, "2026-12-20");
   assert.equal(passo(tv, "cliente_pagou").prazo, "2026-12-15");
@@ -294,7 +308,7 @@ test("repasse com virada de mês", () => {
 });
 
 test("pagamento do cliente vencido deixa o card atrasado", () => {
-  const c = card(FC.montarCards(base(), "2026-11", extra({ hoje: "2026-12-16" })), "cli:c_prisma|u1");
+  const c = card(FC.montarCards(base(), "2026-11", extra({ hoje: "2027-01-16" })), "cli:c_prisma|u1");
   assert.equal(passo(c, "cliente_pagou").atrasado, true);
   assert.equal(c.estado, "atrasado");
 });

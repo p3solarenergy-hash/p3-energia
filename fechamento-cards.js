@@ -6,8 +6,10 @@
   cobrança vira card de acompanhamento (só faturas, arrendamento e custos).
 
   Mês do card = mês de referência (competência das faturas e do fechamento da usina).
-    nota do card     = da regra, com referencia = mês; sem referencia, competencia = mês + 1
-    prazo de emissão = dia da regra no mês da emissão (mês + 1, ou a competência da nota)
+    atraso do cliente = rel_atraso (padrão 1): quantos meses depois do mês de referência ele é cobrado
+                        (a Prisma paga 2 meses depois: a nota de dez é do mês de out)
+    nota do card     = da regra, com referencia = mês; sem referencia, competencia = mês + atraso
+    prazo de emissão = dia da regra no mês da emissão (mês + atraso, ou a competência da nota)
     prazo relatório  = dia 5 de (mês + rel_atraso do cliente; padrão 1)
   Números: só do motor (calcMes) e da conta de cobrança abaixo, a mesma das NFs e cobranças.
 */
@@ -57,10 +59,12 @@
 
   // Soma dias a uma data AAAA-MM-DD (vira o mês certo).
   const somaDias = (iso, d) => new Date(Date.parse(`${iso}T00:00:00Z`) + d * 86400000).toISOString().slice(0, 10);
-  // Prazo do pagamento do cliente, no mês seguinte ao de referência: boleto = dia da regra; NF = dia da regra + 10
+  // Quantos meses depois do mês de referência o cliente é cobrado (o mesmo atraso do relatório; padrão 1).
+  const atrasoNf = cli => { const a = cli && !vazio(cli.rel_atraso) ? n(cli.rel_atraso) : 1; return a >= 1 ? a : 1; };
+  // Prazo do pagamento do cliente, no mês da cobrança (referência + atraso): boleto = dia da regra; NF = dia da regra + 10
   // (dia 5 → 15); sem regra = dia 15. Com várias regras, vale a do boleto, senão a data mais cedo.
-  function prazoPagamento(regras, comp) {
-    const mes = motor.addMonths(comp, 1), lista = (regras || []).filter(Boolean);
+  function prazoPagamento(regras, comp, atraso = 1) {
+    const mes = motor.addMonths(comp, atraso), lista = (regras || []).filter(Boolean);
     if (!lista.length) return dia(mes, 15);
     const boleto = lista.find(ehBoleto);
     if (boleto) return dia(mes, boleto.dia);
@@ -68,8 +72,8 @@
   }
 
   // A nota da regra para o mês do card.
-  const notaDoMes = (notas, regra, comp) => (notas || []).find(x => x.regra_id === regra.id && x.status !== "cancelada"
-    && (x.referencia ? x.referencia === comp : x.competencia === motor.addMonths(comp, 1))) || null;
+  const notaDoMes = (notas, regra, comp, atraso = 1) => (notas || []).find(x => x.regra_id === regra.id && x.status !== "cancelada"
+    && (x.referencia ? x.referencia === comp : x.competencia === motor.addMonths(comp, atraso))) || null;
   const marcaDe = (marcas, chave, comp, passo) => (marcas || []).find(x => x.chave === chave && x.competencia === comp && x.passo === passo) || null;
 
   function montarCards(db, comp, extra) {
@@ -183,9 +187,9 @@
           const itens = [];
           let prazo = null;
           for (const r of g.regras) {
-            const nota = notaDoMes(notas, r, comp);
+            const nota = notaDoMes(notas, r, comp, atrasoNf(cli));
             if (nota) card.notas.push(nota);
-            const emissao = r.dia ? dia(nota ? nota.competencia : motor.addMonths(comp, 1), r.dia) : null;
+            const emissao = r.dia ? dia(nota ? nota.competencia : motor.addMonths(comp, atrasoNf(cli)), r.dia) : null;
             // Prazo enquanto falta algo da regra: a nota, ou só o boleto da NF (então no dia da regra no mês da nota).
             const boletoNf = Number(r.com_boleto) ? !!marcaDe(marcas, g.chave, comp, "boleto_nf") : true;
             if ((!nota || !boletoNf) && emissao && (!prazo || emissao < prazo)) prazo = emissao;
@@ -216,7 +220,7 @@
 
         // 6 — cliente pagou (sempre à mão).
         const pagou = marcaDe(marcas, g.chave, comp, "cliente_pagou");
-        const prazoPagou = prazoPagamento(g.regras, comp);
+        const prazoPagou = prazoPagamento(g.regras, comp, atrasoNf(cli));
         passos.push({ id: "cliente_pagou", rotulo: "Cliente pagou", feito: !!pagou, manual: true, prazo: prazoPagou, detalhe: pagou && pagou.feito_em ? `em ${pagou.feito_em}` : "" });
 
         // 7 — repasse ao dono (quando a P3 recebe o arrendamento e repassa) + texto do dono.
@@ -224,7 +228,7 @@
         if (us.some(u => u.arrendamento_recebe === "p3") && (regrasRepasse.length || !g.regras.length)) {
           const manual = !regrasRepasse.length;
           const repassado = manual ? !!marcaDe(marcas, g.chave, comp, "repasse")
-            : regrasRepasse.every(r => { const x = notaDoMes(notas, r, comp); return x && x.repasse_status === "pago"; });
+            : regrasRepasse.every(r => { const x = notaDoMes(notas, r, comp, atrasoNf(cli)); return x && x.repasse_status === "pago"; });
           const textoEnviado = card.dono_ids.every(d => envios.some(e => e.tipo === "dono" && e.dono_id === d && e.referencia === comp));
           const prazoRepasse = somaDias(pagou && pagou.feito_em ? String(pagou.feito_em).slice(0, 10) : prazoPagou, 5);
           passos.push({ id: "repasse", rotulo: "Repasse ao dono e texto", feito: repassado && textoEnviado, manual, prazo: prazoRepasse, repassado, textoEnviado, detalhe: "" });
@@ -307,5 +311,5 @@
     return r2(v);
   }
 
-  return { lerArrendamento, cobranca, prazoPagamento, montarCards, pendencias, notaDoMes, textoCobranca, textoDono };
+  return { lerArrendamento, cobranca, prazoPagamento, montarCards, pendencias, notaDoMes, atrasoNf, textoCobranca, textoDono };
 });

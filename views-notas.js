@@ -26,6 +26,9 @@
   // Para quem é: o cliente e as usinas.
   const alvo = x => [x.cliente_id ? nomeCliente(x.cliente_id) : "", nomesUsinas(x)].filter(Boolean).join(" · ") || "—";
   const incluiUc = x => x.incluir_uc == null ? ehBoleto(x) : !!Number(x.incluir_uc);
+  // Mês de referência padrão de uma nota: a competência menos o atraso do cliente (Prisma paga 2 meses depois; padrão 1).
+  const atrasoDe = clienteId => window.P3_FECH_CARDS.atrasoNf(clienteId ? db().by.clientes.get(clienteId) : null);
+  const refPadrao = (comp, clienteId) => M.addMonths(comp, -atrasoDe(clienteId));
 
   async function carregar() {
     if (!dados.carregando) dados.carregando = Promise.all([api("nf_regras"), api("notas_fiscais")]).then(([r, nf]) => {
@@ -90,7 +93,7 @@
 
   // O que a regra gera no mês: valor projetado pelo fechamento do mês anterior (ou o valor fixo da regra, se houver) e o repasse.
   function novaDaRegra(r, comp) {
-    const ids = usinasDe(r), ref = M.addMonths(comp, -1), comUc = incluiUc(r);
+    const ids = usinasDe(r), ref = refPadrao(comp, r.cliente_id), comUc = incluiUc(r);
     const base = { regra_id: r.id, tipo: r.tipo || "nf", usina_ids: ids, usina_id: ids[0] || null, cliente_id: r.cliente_id || null, incluir_uc: comUc ? 1 : 0, competencia: comp, referencia: ref,
       emitente: ehBoleto(r) ? "p3" : r.emitente, tomador: r.tomador || (r.cliente_id ? nomeCliente(r.cliente_id) : ""), status: "emitida", data_emissao: hojeIso(), repasse_status: r.repasse ? "pendente" : "" };
     const c = calcCobranca(base, ref);
@@ -223,7 +226,7 @@
   async function recarregar(main) { dados.carregado = false; await carregar(); if (window.P3.state.route === "notas") desenhar(main); else await window.P3.render(); }
   function donosDe(x) {
     const ids = usinasDe(x).length ? usinasDe(x).map(u => (db().by.usinas.get(u) || {}).dono_id)
-      : calcCobranca(x, x.referencia || M.addMonths(x.competencia, -1)).usinas.map(u => u.dono_id);
+      : calcCobranca(x, x.referencia || refPadrao(x.competencia, x.cliente_id)).usinas.map(u => u.dono_id);
     return [...new Set(ids)].map(id => db().by.donos.get(id)).filter(Boolean);
   }
 
@@ -245,7 +248,7 @@
     if (!dados.carregado) await carregar();
     const x = { tipo: "nf", status: "emitida", emitente: "p3", competencia: hojeIso().slice(0, 7), ...orig };
     if (x.incluir_uc == null) x.incluir_uc = ehBoleto(x) ? 1 : 0;
-    if (!x.referencia) x.referencia = M.addMonths(x.competencia, -1);
+    if (!x.referencia) x.referencia = refPadrao(x.competencia, x.cliente_id);
     let arquivo = null;
     const campo = (nome, rot, extra = "", cls = "") => `<label class="f ${cls}">${rot}<input name="${nome}" value="${esc(x[nome] ?? "")}" ${extra}></label>`;
     const so = (t, html) => html.replace(/^<label class="f/, `<label data-t="${t}" class="f`);
@@ -328,7 +331,7 @@
       const linhas = [];
       const a = atual();
       if (a.cliente_id || a.usina_ids.length) {
-        const c = calcCobranca(a, sel("referencia").value || M.addMonths(sel("competencia").value, -1));
+        const c = calcCobranca(a, sel("referencia").value || refPadrao(sel("competencia").value, sel("cliente_id").value));
         linhas.push(`Fechamento de ${fmt.mesLongo(c.ref)}: arrendamento ${fmt.brl(c.arr)}${c.comUc ? ` + custos da UC ${fmt.brl(c.uc)}` : c.ger ? ` (custos da UC de ${fmt.brl(c.ger)} ficam fora)` : ""} = ${fmt.brl(c.cobrar)}${c.usinas.length ? ` · ${c.usinas.map(u => u.nome).join(" + ")}` : ""}.`);
         if (c.parcial) linhas.push(`Atenção: ${c.avisos.join(" ")}`);
       }
@@ -353,7 +356,7 @@
     // Na NF com valor fixo na regra, o valor fixo é mantido.
     const puxar = () => {
       const a = atual(); if (!a.cliente_id && !a.usina_ids.length) return conta();
-      if (!sel("referencia").value) sel("referencia").value = M.addMonths(sel("competencia").value, -1);
+      if (!sel("referencia").value) sel("referencia").value = refPadrao(sel("competencia").value, sel("cliente_id").value);
       const c = calcCobranca(a, sel("referencia").value);
       const regra = dados.regras.find(y => y.id === sel("regra_id").value);
       const fixo = tipo() === "nf" && regra && regra.valor_padrao;
@@ -365,7 +368,7 @@
     sel("cliente_id").onchange = puxar;
     $$("[data-us]", bg).forEach(i => { i.onchange = puxar; });
     sel("referencia").onchange = puxar;
-    sel("competencia").onchange = () => { sel("referencia").value = M.addMonths(sel("competencia").value, -1); puxar(); };
+    sel("competencia").onchange = () => { sel("referencia").value = refPadrao(sel("competencia").value, sel("cliente_id").value); puxar(); };
     sel("incluir_uc").onchange = puxar;
     sel("emitente").onchange = conta;
     sel("regra_id").onchange = () => {
