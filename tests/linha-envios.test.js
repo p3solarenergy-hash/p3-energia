@@ -133,6 +133,48 @@ test("repasse pago na nota traz a data de repasse_em", () => {
   assert.equal(i.prova.quando, "2026-11-20");
 });
 
+test("avisos de NF/boleto entram como prova na emissão do mês da emissão (referência + 1, fuso de Brasília)", () => {
+  const vistos = [
+    { id: "a", tipo: "nf", cliente_id: "c_prisma", referencia: null, situacao: "novo", em: "2026-11-06T12:00:00Z" },
+    { id: "b", tipo: "boleto", cliente_id: "c_prisma", referencia: null, situacao: "novo", em: "2026-11-07T12:00:00Z" },
+    { id: "c", tipo: "nf", cliente_id: "c_prisma", referencia: null, situacao: "descartado", em: "2026-11-08T12:00:00Z" },
+    { id: "d", tipo: "nf", cliente_id: "c_norton", referencia: null, situacao: "novo", em: "2026-11-06T12:00:00Z" },
+    { id: "e", tipo: "nf", cliente_id: "c_prisma", referencia: null, situacao: "novo", em: "2026-12-01T02:30:00Z" }, // 30/11 em Brasília
+    { id: "f", tipo: "nf", cliente_id: "c_prisma", referencia: null, situacao: "novo", em: "2026-12-01T03:00:00Z" }, // 01/12
+    { id: "g", tipo: "documento", cliente_id: "c_prisma", referencia: null, situacao: "novo", em: "2026-11-06T12:00:00Z" },
+    { id: "h", tipo: "nf", dono_id: "d_mik", cliente_id: null, referencia: null, situacao: "novo", em: "2026-11-06T12:00:00Z" },
+    { id: "i", tipo: "nf", cliente_id: "c_prisma", referencia: null, situacao: "novo", em: "data ruim" }
+  ];
+  const r = L.montarLinha(base(), extra({ vistos }), HOJE);
+  assert.deepEqual(achar(r, "emissao", "2026-10", PRISMA).vistos.map(v => v.id), ["a", "b", "e"]);
+  assert.deepEqual(achar(r, "emissao", "2026-11", PRISMA).vistos.map(v => v.id), ["f"]);
+  assert.deepEqual(achar(r, "emissao", "2026-10", NORTON).vistos.map(v => v.id), ["d"]);
+  assert.deepEqual(achar(r, "cliente_pagou", "2026-10", PRISMA).vistos, []);
+  assert.deepEqual(achar(r, "repasse", "2026-10", PRISMA).vistos, []);
+});
+
+test("aviso de relatório entra como prova no envio ao cliente da mesma referência, mesmo marcado à mão", () => {
+  const vistos = [
+    { id: "r1", tipo: "relatorio", cliente_id: "c_prisma", referencia: "2026-10", situacao: "novo", em: "2026-12-04T12:00:00Z" },
+    { id: "r2", tipo: "relatorio", cliente_id: "c_prisma", referencia: "2026-11", situacao: "novo", em: "2026-12-04T12:00:00Z" },
+    { id: "r3", tipo: "relatorio", cliente_id: "c_norton", referencia: "2026-10", situacao: "novo", em: "2026-12-04T12:00:00Z" },
+    { id: "r4", tipo: "nf", cliente_id: "c_prisma", referencia: null, situacao: "novo", em: "2026-11-06T12:00:00Z" }
+  ];
+  const envios = [{ tipo: "cliente", cliente_id: "c_prisma", referencia: "2026-10", enviado_em: "2026-12-03", obs: "" }];
+  const r = L.montarLinha(base(), extra({ vistos, envios }), HOJE);
+  const i = achar(r, "envio_cliente", "2026-10", PRISMA);
+  assert.equal(i.prova.origem, "marcado");
+  assert.deepEqual(i.vistos.map(v => v.id), ["r1"]);
+  assert.deepEqual(achar(r, "envio_cliente", "2026-11", PRISMA).vistos.map(v => v.id), ["r2"]);
+});
+
+test("mesDoAviso usa Brasília e aguenta data ruim", () => {
+  assert.equal(L.mesDoAviso("2026-12-01T02:30:00Z"), "2026-11");
+  assert.equal(L.mesDoAviso("2026-12-01T03:00:00Z"), "2026-12");
+  assert.equal(L.mesDoAviso("xx"), null);
+  assert.equal(L.mesDoAviso(null), null);
+});
+
 test("NF lançada mas falta o boleto da NF: emissão fica com a data da regra e atrasada, dizendo o que falta", () => {
   const nota = { id: "np", regra_id: "nr_prisma", competencia: "2026-11", referencia: "2026-10", status: "emitida", numero: "12", data_emissao: "2026-11-05" };
   const r = L.montarLinha(base(), extra({ notas: [nota] }), HOJE);

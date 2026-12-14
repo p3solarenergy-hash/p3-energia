@@ -5,6 +5,7 @@
   Meses: referência 2026-10 até o mês anterior ao de hoje; um mês sai quando todos os seus itens estão feitos.
   Grupos: atrasado (prazo < hoje), semana (hoje até hoje + 6), próximos (o resto sem feito) e feitos (últimos 60 dias).
   Sugestões: comprovantes/avisos de pagamento e repasse vistos no WhatsApp ainda não decididos (nunca marcam sozinhos).
+  item.vistos: avisos de NF/boleto (emissão) e de relatório (envio ao cliente) que aparecem como prova a mais no item.
 */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./fechamento-cards"));
@@ -51,6 +52,28 @@
     return { quando: null, origem: "marcado", texto: "marcado" };
   }
 
+  // Mês (AAAA-MM) de um aviso no fuso de Brasília; null se a data não presta.
+  const FMT_MES = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" });
+  function mesDoAviso(em) {
+    const d = new Date(em);
+    if (!em || isNaN(d)) return null;
+    const p = FMT_MES.formatToParts(d);
+    return `${p.find(x => x.type === "year").value}-${p.find(x => x.type === "month").value}`;
+  }
+
+  // Avisos do WhatsApp que servem de prova a mais no item (não marcam passo):
+  // emissão → NF/boleto mandados ao cliente no mês da emissão (referência + 1; o aviso de NF/boleto não traz referência);
+  // envio ao cliente → o relatório visto do mesmo cliente e referência (também quando o envio foi marcado à mão).
+  function vistosDoItem(item, vistos) {
+    if (!item.cliente_id || (item.passo !== "emissao" && item.passo !== "envio_cliente")) return [];
+    const doCliente = (vistos || []).filter(v => v && v.cliente_id && v.cliente_id === item.cliente_id && v.situacao !== "descartado");
+    if (item.passo === "emissao") {
+      const mesEmissao = mesSeguinte(item.referencia);
+      return doCliente.filter(v => (v.tipo === "nf" || v.tipo === "boleto") && mesDoAviso(v.em) === mesEmissao);
+    }
+    return doCliente.filter(v => v.tipo === "relatorio" && v.referencia === item.referencia);
+  }
+
   const nomesDe = (lista, campo, ids) => [...new Set((lista || []).filter(c => ids.some(id => id && c[campo] === id)).map(c => c.nome))];
 
   function montarLinha(db, extra, hoje) {
@@ -73,11 +96,13 @@
           }
           const para = p.id === "repasse" ? nomesDe(extra.contatos, "dono_id", card.dono_ids || [])
             : nomesDe(extra.contatos, "cliente_id", [card.cliente_id]);
-          itens.push({
+          const item = {
             data, chave: card.chave, cliente_id: card.cliente_id, titulo: card.titulo, passo: p.id,
             rotulo: `${p.rotulo} de ${mesCurto(comp)}`, referencia: comp, feito: !!p.feito, atrasado: !!p.atrasado, para, prova: pv,
             falta: p.feito ? [] : (p.itens || []).filter(x => !x.feito).map(x => x.rotulo)
-          });
+          };
+          item.vistos = vistosDoItem(item, extra.vistos);
+          itens.push(item);
         }
       }
       porMes.push(itens);
@@ -103,5 +128,5 @@
     return { itens, sugestoes, grupos };
   }
 
-  return { montarLinha, mesesAbertos };
+  return { montarLinha, mesesAbertos, vistosDoItem, mesDoAviso };
 });

@@ -98,11 +98,11 @@
       <tbody>${itens.map(itemHtml).join("")}</tbody></table></div>`;
   }
 
-  // Avisos de NF/boleto/documento não marcam passo: aparecem como prova a mais no item do mesmo cliente e período.
+  // Avisos de NF/boleto (emissão) e de relatório (envio ao cliente) não marcam passo: são prova a mais no item.
+  // A escolha é de linha-envios.js (item.vistos); aqui só desenha. Envio já provado pelo WhatsApp não repete a linha.
   function vistosDoItem(i) {
-    if (i.passo !== "emissao" && i.passo !== "envio_cliente") return [];
-    const tipos = i.passo === "emissao" ? ["nf", "boleto"] : ["documento"];
-    return extra.vistos.filter(v => tipos.includes(v.tipo) && v.cliente_id && v.cliente_id === i.cliente_id && v.referencia === i.referencia && v.situacao !== "descartado");
+    const lista = i.vistos || [];
+    return i.passo === "envio_cliente" && i.prova && i.prova.origem === "whatsapp" ? [] : lista;
   }
 
   function situacao(i) {
