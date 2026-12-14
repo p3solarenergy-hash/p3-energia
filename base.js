@@ -26,7 +26,10 @@
     creditos_mov: { prefix: "cm", required: ["lote_id", "competencia"], fields: ["lote_id", "competencia", "kwh_fatura", "kwh_uby", "fatura_ref", "valor_uby", "valor_dono", "recebido_uby", "pago_dono", "obs"] },
     tarefas: { prefix: "tf", required: ["titulo"], fields: ["titulo", "descricao", "responsavel", "categoria", "prioridade", "status", "prazo", "hora", "concluida_em", "tipo", "duracao", "origem_tipo", "origem_id", "cliente", "cobrar_valor", "cobrar_dias", "cobranca_id"] },
     // Endereço secreto da agenda do Google (só admin; fica fora das cópias de segurança de propósito).
-    agendas_google: { prefix: "ag", required: ["nome", "url"], fields: ["nome", "url", "cor", "ativo"] },
+    agendas_google: { prefix: "ag", required: ["nome", "url"], fields: ["nome", "url", "cor", "ativo", "trabalho", "dono"] },
+    // Compromissos de trabalho tirados do WhatsApp (e da rotina das 7h) para a Agenda do Cérebro. Remover = status "removido".
+    // "texto": campos que aqui são texto mesmo tendo nome numérico em outra tabela ("dia" é data aqui, número em nf_regras).
+    agenda_eventos: { prefix: "ae", required: ["titulo", "dia"], texto: ["dia"], fields: ["titulo", "dia", "hora", "duracao_min", "responsavel", "local", "origem", "mensagem_id", "grupo_jid", "trecho", "status"] },
     // Controle de envio dos relatórios: quem recebeu o relatório de qual mês, e quando.
     // Fechamento em cards: o que é marcado à mão (cliente pagou; repasse sem NF/boleto).
     fechamento_marcas: { prefix: "fm", required: ["chave", "competencia", "passo"], fields: ["chave", "competencia", "passo", "feito_em", "valor", "obs"] },
@@ -35,7 +38,7 @@
     envios_vistos: { prefix: "vw", required: ["tipo"], fields: ["situacao", "marcado_em"] },
     scee: { prefix: "sc", required: ["referencia"], fields: ["uc", "uc_conces", "papel", "geradora", "geradora_conces", "referencia", "saldo_anterior", "cred_recebido", "energia_injetada", "energia_ativa", "credito_utilizado", "percentual", "saldo_final", "documento_id", "emitido_em"] }
   };
-  const NUMERIC = new Set(["potencia_kwp", "duracao", "cobrar_valor", "cobrar_dias", "valor_investido", "arrendamento_mensal", "gestao_pct", "gestao_valor", "defasagem", "ativa", "percentual", "dias", "total", "valor_creditos", "sem_usina", "consumo_kwh", "compensado_kwh", "iluminacao_publica", "encargos", "bandeira_valor", "saldo_creditos_kwh", "arrendamento", "geracao_kwh", "saldo_anterior", "cred_recebido", "energia_injetada", "energia_ativa", "credito_utilizado", "saldo_final", "valor", "dia_vencimento", "kwp", "carregadores_dc", "carregadores_ac", "potencia_kw", "venda", "custo", "custo_material", "custo_mao_obra", "custo_outros", "imposto_pct", "admin_pct", "gestao_pct", "desconto", "valor_contratado", "dia", "valor_padrao", "repasse", "repasse_valor", "custo_pct", "geradora_valor", "custos_valor", "valor_total", "incluir_uc", "rel_atraso"]);
+  const NUMERIC = new Set(["potencia_kwp", "duracao", "duracao_min", "cobrar_valor", "cobrar_dias", "valor_investido", "arrendamento_mensal", "gestao_pct", "gestao_valor", "defasagem", "ativa", "percentual", "dias", "total", "valor_creditos", "sem_usina", "consumo_kwh", "compensado_kwh", "iluminacao_publica", "encargos", "bandeira_valor", "saldo_creditos_kwh", "arrendamento", "geracao_kwh", "saldo_anterior", "cred_recebido", "energia_injetada", "energia_ativa", "credito_utilizado", "saldo_final", "valor", "dia_vencimento", "kwp", "carregadores_dc", "carregadores_ac", "potencia_kw", "venda", "custo", "custo_material", "custo_mao_obra", "custo_outros", "imposto_pct", "admin_pct", "gestao_pct", "desconto", "valor_contratado", "dia", "valor_padrao", "repasse", "repasse_valor", "custo_pct", "geradora_valor", "custos_valor", "valor_total", "incluir_uc", "rel_atraso"]);
   const TODAS = ["config", "donos", "clientes", "usinas", "ucs", "vinculos", "documentos", "faturas", "usina_mes", "scee", "projecoes", "custos_fixos", "custos", "obras", "nf_regras", "notas_fiscais", "propostas", "tarefas", "laudos", "p3_contas", "creditos_lotes", "creditos_mov", "envios", "fechamento_marcas", "envios_vistos"];
 
   const now = () => new Date().toISOString();
@@ -57,7 +60,10 @@
   };
 
   class Base {
-    constructor(sb) { this.sb = sb; this.usuario = "P3"; }
+    constructor(sb) { this.sb = sb; this.usuario = "P3"; this.usuarioDoLogin = false; }
+
+    // Nome de quem entrou (vem do login): a auditoria passa a usá-lo e a config deixa de valer.
+    definirUsuario(nome) { if (!nome) return; this.usuario = nome; this.usuarioDoLogin = true; }
 
     async all(table) {
       const out = [];
@@ -86,7 +92,7 @@
         if (!(f in data)) continue;
         let v = data[f];
         if (v === "" || v === undefined) v = null;
-        if (v !== null && NUMERIC.has(f)) {
+        if (v !== null && NUMERIC.has(f) && !(spec.texto || []).includes(f)) {
           const num = toNumber(v);
           if (!Number.isFinite(num)) throw new Error(`Valor inválido em "${f}".`);
           v = num;
@@ -285,7 +291,7 @@
     async snapshot() {
       const [donos, clientes, usinas, ucs, vinculos, faturas, usinaMes, scee, custos, custosFixos, documentos, config, nfRegras, notasFiscais, creditos_lotes, creditos_mov] = await Promise.all(["donos", "clientes", "usinas", "ucs", "vinculos", "faturas", "usina_mes", "scee", "custos", "custos_fixos", "documentos", "config", "nf_regras", "notas_fiscais", "creditos_lotes", "creditos_mov"].map(t => this.all(t)));
       const cfg = Object.fromEntries(config.map(r => [r.chave, r.valor]));
-      if (cfg.usuario) this.usuario = cfg.usuario;
+      if (cfg.usuario && !this.usuarioDoLogin) this.usuario = cfg.usuario;
       // NFs entram no Fechamento: o custo da NF que a P3 emite e repassa sai do líquido do dono.
       return { donos, clientes, usinas, ucs, vinculos, faturas, usinaMes, scee, custos, custosFixos, nfRegras, notasFiscais: notasFiscais.map(({ arquivo, ...x }) => x), documentos: documentos.map(({ caminho, ...d }) => d), creditos_lotes, creditos_mov, config: cfg };
     }

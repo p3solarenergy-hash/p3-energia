@@ -9,17 +9,34 @@
   const sb = window.supabase.createClient(window.P3_CONFIG.url, window.P3_CONFIG.chave);
   const base = new Base(sb), servico = new Servico(base);
   const R = window.P3_RELATORIOS, F = window.P3_FINANCEIRO, C = window.P3_CONFERENCIA;
-  const CRUD = new Set(["donos", "clientes", "usinas", "ucs", "vinculos", "faturas", "usina_mes", "projecoes", "custos", "custos_fixos", "obras", "nf_regras", "notas_fiscais", "propostas", "tarefas", "agendas_google", "laudos", "p3_contas", "creditos_lotes", "creditos_mov", "envios", "fechamento_marcas", "envios_vistos"]);
+  const CRUD = new Set(["donos", "clientes", "usinas", "ucs", "vinculos", "faturas", "usina_mes", "projecoes", "custos", "custos_fixos", "obras", "nf_regras", "notas_fiscais", "propostas", "tarefas", "agendas_google", "agenda_eventos", "laudos", "p3_contas", "creditos_lotes", "creditos_mov", "envios", "fechamento_marcas", "envios_vistos"]);
   const COPIAS = "copias", BUCKET = "p3", MANTER_COPIAS = 30, SEIS_HORAS = 6 * 3600 * 1000;
   const r2 = window.P3_MOTOR.r2;
   const num = v => { const s = String(v).trim(); return Number(/,/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s); };
   const hoje = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+  // Tempo real: avisa a tela quando outra pessoa (ou a ponte do WhatsApp) muda uma tabela.
+  // aoEstado recebe "ligado" ou "caido"; a função devolvida desliga o canal.
+  window.P3_AO_VIVO = {
+    assinar(tabelas, aoMudar, aoEstado) {
+      const canal = sb.channel("p3-ao-vivo-" + Math.random().toString(36).slice(2, 8));
+      for (const tabela of tabelas) {
+        canal.on("postgres_changes", { event: "*", schema: "public", table: tabela }, ev => aoMudar(tabela, ev));
+      }
+      canal.subscribe(st => {
+        if (!aoEstado) return;
+        if (st === "SUBSCRIBED") aoEstado("ligado");
+        else if (st === "CHANNEL_ERROR" || st === "TIMED_OUT" || st === "CLOSED") aoEstado("caido");
+      });
+      return () => { sb.removeChannel(canal); };
+    }
+  };
   const prontos = new Map(); // relatórios prontos para imprimir: nome → HTML
 
   // A gestão é só da P3. Dono e cliente vão para o portal; sem perfil, volta ao login.
   // (As regras do banco já bloqueiam os dados; isto só leva cada um para a tela certa.)
   sb.rpc("meu_perfil").then(r => {
     const p = (r.data && r.data[0]) || null;
+    if (p) base.definirUsuario(p.nome || p.email);
     if (!p) location.replace("login.html"); else if (p.papel !== "admin") location.replace("portal.html");
   });
 
@@ -151,7 +168,7 @@
       return { criados: novos.length };
     }
     if (m === "PUT" && p[0] === "config") {
-      for (const [k, v] of Object.entries(corpo)) if (["usuario", "empresa"].includes(k)) { await base.setConfig(k, v); if (k === "usuario") base.usuario = v || "P3"; }
+      for (const [k, v] of Object.entries(corpo)) if (["usuario", "empresa"].includes(k)) { await base.setConfig(k, v); if (k === "usuario" && !base.usuarioDoLogin) base.usuario = v || "P3"; }
       await base.audit("alterar", "config", null, `Configuração: ${Object.keys(corpo).join(", ")}`, null, corpo);
       return { ok: true };
     }
@@ -235,7 +252,7 @@
     }
     // Agendas do Google: a função "agenda-google" busca o .ics de cada agenda cadastrada (só admin).
     if (m === "GET" && p[0] === "agenda-google") {
-      const r = await sb.functions.invoke("agenda-google", { body: {} });
+      const r = await sb.functions.invoke("agenda-google", { body: q.trabalho === "1" ? { so_trabalho: true } : {} });
       if (r.error) { let msg = r.error.message; try { msg = (await r.error.context.json()).erro || msg; } catch (_) { } throw new Error(msg); }
       return r.data;
     }

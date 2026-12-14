@@ -4,7 +4,7 @@
 (function () {
   "use strict";
   const { api, fmt, esc, $, $$, kpi, badge, toast, confirmar } = window.P3;
-  const ui = { aba: "hoje", busca: "", grupo: null, filtroGrupo: "", ficha: "" };
+  const ui = { aba: "agenda", busca: "", grupo: null, filtroGrupo: "", ficha: "" };
   let dados = { grupos: [], fichas: [], resumos: [], tarefas: [], concluidas: {} };
   // Ficha concluída (obra entregue, assunto resolvido) sai das ativas e vai para "Concluídas", embaixo.
   const concluida = x => !!(dados.concluidas || {})[x.id];
@@ -140,6 +140,8 @@
   }
 
   function desenhar(main) {
+    // A agenda viva (relógios e canal ao vivo) só roda com a aba Agenda na tela.
+    if (window.P3_AGENDA) window.P3_AGENDA.parar();
     const ativos = dados.grupos.filter(g => g.n7 > 0);
     const msgs7 = ativos.reduce((s, g) => s + Number(g.n7 || 0), 0);
     const ultima = dados.grupos.find(g => g.ultima);
@@ -156,14 +158,14 @@
         ${kpi("Fichas vivas", String(ativas().length), dados.fichas.length > ativas().length ? `${dados.fichas.length - ativas().length} concluída${dados.fichas.length - ativas().length > 1 ? "s" : ""}` : "usinas, obras e temas")}
         ${kpi("Última mensagem", ultima ? esc(quando(ultima.ultima)) : "—", ultima ? esc(ultima.nome) : "ponte desligada?")}
       </div>
-      <div class="tabs section">${[["hoje", "Resumo do dia"], ["fichas", "Fichas"], ["grupos", "Grupos"], ["busca", "Busca"]].map(([k, l]) => `<button data-aba="${k}" class="${ui.aba === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div class="tabs section">${[["agenda", "Agenda"], ["hoje", "Resumo do dia"], ["fichas", "Fichas"], ["grupos", "Grupos"], ["busca", "Busca"]].map(([k, l]) => `<button data-aba="${k}" class="${ui.aba === k ? "on" : ""}">${l}</button>`).join("")}</div>
       <div id="cbAba"></div>`;
     clearInterval(pontesTimer); pontesTimer = setInterval(atualizarPonte, 15000);
     clearInterval(tarefasTimer); tarefasTimer = setInterval(atualizarTarefas, 60000);
     $$(".tabs button", main).forEach(b => b.onclick = () => { ui.aba = b.dataset.aba; ui.grupo = null; desenhar(main); });
     $("#cbBusca", main).onsubmit = e => { e.preventDefault(); ui.busca = e.target.q.value.trim(); ui.aba = "busca"; desenhar(main); };
     const el = $("#cbAba", main);
-    ({ hoje: abaHoje, fichas: abaFichas, grupos: abaGrupos, busca: abaBusca })[ui.aba](el, main);
+    ({ agenda: abaAgenda, hoje: abaHoje, fichas: abaFichas, grupos: abaGrupos, busca: abaBusca })[ui.aba](el, main);
     ligar(main);
   }
 
@@ -333,6 +335,13 @@
     const fm = $("#cbFiltroFicha", el);
     fm.f.oninput = () => { ui.ficha = fm.f.value; const pos = fm.f.selectionStart; redesenhar(); const i = $("#cbFiltroFicha", el).f; i.focus(); i.setSelectionRange(pos, pos); };
     fm.onsubmit = e => e.preventDefault();
+  }
+
+  // Agenda viva: a tela fica em views-agenda.js; daqui ela só abre a conversa de um grupo ou uma ficha.
+  function abaAgenda(el) {
+    if (!window.P3_AGENDA) { el.innerHTML = `<div class="note">A agenda ainda não está pronta neste aparelho. Recarregue a página.</div>`; return; }
+    const ir = (aba, campos) => { Object.assign(ui, { aba, grupo: null }, campos); desenhar(document.getElementById("main")); window.scrollTo({ top: 0, behavior: "smooth" }); };
+    window.P3_AGENDA.render(el, { abrirGrupo: jid => ir("grupos", { grupo: jid }), abrirFicha: nome => ir("fichas", { ficha: nome || "" }) });
   }
 
   async function abaGrupos(el) {
