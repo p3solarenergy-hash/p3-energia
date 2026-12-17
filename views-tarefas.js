@@ -109,7 +109,8 @@
     };
     ({ boards, visao, lista }[ui.aba] || boards)($("#tfAba", main), main);
   }
-  async function recarregar(main) { await carregar(); desenhar(main); }
+  // A edição também abre de fora (Agenda do Cérebro): sem a tela de Tarefas aberta, só relê a lista.
+  async function recarregar(main) { await carregar(); if (main && main.isConnected && window.P3.state.route === "tarefas") desenhar(main); }
 
   // ───────── Boards (um por tipo de serviço) ─────────
   // Em cima, um bloco colorido por board com o que está em aberto. Escolhendo "Todos", cada board vira uma coluna
@@ -533,7 +534,8 @@
       try { await api(`tarefas/${encodeURIComponent(t.id)}`, { method: "DELETE" }); $("[data-x]", bg).click(); toast("Tarefa excluída.", "ok"); await recarregar(main); }
       catch (e) { toast(e.message, "bad"); }
     };
-    if (await salvo) { toast("Tarefa salva.", "ok"); await recarregar(main); }
+    if (await salvo) { toast("Tarefa salva.", "ok"); await recarregar(main); return true; }
+    return false;
   }
 
   // Vindo do relatório técnico ou da proposta: abre Tarefas e a nova tarefa já ligada ao item.
@@ -542,7 +544,9 @@
     await new Promise(r => setTimeout(r, 400));
     editar(document.getElementById("main"), { origem_tipo: origemTipo, origem_id: origemId, tipo: "evento", responsavel: "Eduardo", prioridade: "media", status: "aberta", cobrar_dias: 7, _preencher: true });
   }
-  window.P3_TAREFAS = { linkAgenda, carregar, agendar };
+  // Abrir a tarefa (ou uma nova) de qualquer tela, sem ir para Tarefas. Resolve quando a janela fecha.
+  async function abrir(t) { if (!tarefas.length) await carregar().catch(() => {}); return editar(null, t); }
+  window.P3_TAREFAS = { linkAgenda, carregar, agendar, abrir };
   window.P3.register("tarefas", { render });
   // Conta para o menu (atrasadas + vencendo hoje) quando o sistema abre.
   setTimeout(() => { if (window.P3.state.db) carregar().catch(() => {}); }, 2500);

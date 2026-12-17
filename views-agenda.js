@@ -232,9 +232,39 @@
     modal(titulo, html);
   }
 
+  // ----- tarefas: concluir, reabrir, editar e criar sem sair da agenda -----
+  const tarefaDe = id => (fontes.tarefas || []).find(t => `tarefa:${t.id}` === id);
+  const diaHoje = () => hoje();
+  async function concluirTarefa(id, feito) {
+    const t = tarefaDe(id); if (!t) return;
+    const campos = { status: feito ? "concluida" : "aberta", concluida_em: feito ? diaHoje() : null };
+    const antes = fontes.tarefas;
+    fontes.tarefas = aplicar(fontes.tarefas, { eventType: "UPDATE", new: { ...t, ...campos } }); // risca na hora
+    montar(); desenhar();
+    try {
+      const r = await api(`tarefas/${encodeURIComponent(t.id)}`, { method: "PUT", body: campos });
+      if (r && r.id) fontes.tarefas = aplicar(fontes.tarefas, { eventType: "UPDATE", new: r });
+      toast(feito ? "Tarefa concluída." : "Tarefa reaberta.", "ok");
+    } catch (err) { fontes.tarefas = antes; toast(err.message, "bad"); }
+    montar(); desenhar();
+    if (window.P3_TAREFAS) window.P3_TAREFAS.carregar().catch(() => {}); // conta do menu
+  }
+  async function abrirTarefa(t) {
+    if (!window.P3_TAREFAS || !window.P3_TAREFAS.abrir) return toast("Tarefas ainda não carregou. Recarregue a página.", "bad");
+    const v = vez;
+    await window.P3_TAREFAS.abrir(t);
+    if (viva(v)) carregarTudo(v, true).catch(e => console.error(e)); // pega o que mudou (inclusive exclusão) mesmo sem o ao vivo
+  }
+  function editarTarefa(id) { const t = tarefaDe(id); if (t) abrirTarefa(t); }
+  function novaTarefa(dia) {
+    const resp = ui.quem === "Eduardo" || ui.quem === "Rafael" ? ui.quem : "Eduardo";
+    abrirTarefa({ prazo: dia || ui.dia, responsavel: resp, prioridade: "media", status: "aberta" });
+  }
+
   function abrirItem(id) {
     const i = itens.find(x => x.id === id); if (!i) return;
     if (i.fonte === "whatsapp") return painelWhatsapp(id);
+    if (i.fonte === "tarefa") return editarTarefa(id);
     if (i.fonte === "ficha") {
       const fid = id.split(":")[1], f = (fontes.fichas || []).find(x => String(x.id) === fid);
       if (opcoes.abrirFicha) return opcoes.abrirFicha(f ? f.nome : "");
@@ -249,9 +279,13 @@
   }
 
   function aoClicar(ev) {
-    const alvo = ev.target.closest("[data-ag-feito],[data-ag-remover],[data-ag-conversa],[data-ag-visao],[data-ag-quem],[data-ag-andar],[data-ag-hoje],[data-ag-dia],[data-ag-info],[data-ag-item]");
+    const alvo = ev.target.closest("[data-ag-concluir],[data-ag-reabrir],[data-ag-editar],[data-ag-nova],[data-ag-feito],[data-ag-remover],[data-ag-conversa],[data-ag-visao],[data-ag-quem],[data-ag-andar],[data-ag-hoje],[data-ag-dia],[data-ag-info],[data-ag-item]");
     if (!alvo || !el.contains(alvo)) return;
     const d = alvo.dataset;
+    if (d.agConcluir) return concluirTarefa(d.agConcluir, true);
+    if (d.agReabrir) return concluirTarefa(d.agReabrir, false);
+    if (d.agEditar) return editarTarefa(d.agEditar);
+    if (d.agNova) return novaTarefa(d.agNova);
     if (d.agFeito) return mudarEvento(d.agFeito, "feito");
     if (d.agRemover) return mudarEvento(d.agRemover, "removido");
     if (d.agConversa) return abrirConversa(d.agConversa);
