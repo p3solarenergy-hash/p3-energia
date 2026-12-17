@@ -566,6 +566,20 @@ tr.grupo td { background: var(--panel-2); font-size: 13px; padding-top: 10px; }
 .ag-carga i { display: block; height: 100%; }
 .ag-carga-leve i { background: var(--ok); } .ag-carga-medio i { background: var(--warn); } .ag-carga-cheio i { background: var(--bad); }
 .ag-marca { margin-left: auto; flex: none; font-size: 9.5px; font-weight: 700; background: rgba(255,255,255,.3); border-radius: 3px; padding: 0 4px; }
+/* semana: ações da tarefa aparecem por cima do chip ao passar o mouse; + abre uma tarefa nova no dia */
+.ag-semana .ag-chip .ag-acoes { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); opacity: 0; transition: opacity .15s; }
+.ag-semana .ag-chip:hover .ag-acoes, .ag-semana .ag-chip:focus-within .ag-acoes { opacity: 1; }
+.ag-semana .ag-chip .ag-acao { width: 19px; height: 19px; background: rgba(0,0,0,.55); }
+.ag-semana .ag-chip .ag-acao:hover { background: rgba(0,0,0,.8); }
+.ag-semana .ag-chip.ag-feito .ag-acoes { text-decoration: none; }
+@media (hover: none) { .ag-semana .ag-chip .ag-acoes { display: none; } }
+.ag-mais-dia { margin-left: auto; width: 20px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.ag-diacard:hover .ag-mais-dia, .ag-mais-dia:focus { opacity: 1; }
+.ag-mais-dia:hover { color: var(--ink); background: var(--line-2); }
+@media (hover: none) { .ag-mais-dia { opacity: 1; } }
+.ag-diacard h5 { justify-content: flex-start; gap: 4px; }
+.ag-diacard h5 .ag-selo-hoje { margin-left: auto; }
+.ag-selo-hoje + .ag-mais-dia { margin-left: 0; }
 .ag-aviso { font-size: 11px; color: var(--bad); font-weight: 600; margin-top: 3px; }
 /* mês */
 .ag-mes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }

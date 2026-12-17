@@ -142,3 +142,20 @@ test("topo: visões, filtro, setas, hoje, legenda e selo", () => {
   assert.match(html, /ao vivo ●/);
   assert.match(T.topo(ctx({ aoVivo: "caido" })), /reconectando…/);
 });
+
+test("tarefa: concluir e editar direto na agenda (hoje e semana); feita vira reabrir", () => {
+  const aberta = it({ id: "tarefa:5", titulo: "Ligar Copel", dia: "2026-12-15" });
+  const feita = it({ id: "tarefa:6", titulo: "Mandar NF", dia: "2026-12-15", feito: true });
+  for (const html of [T.hoje([aberta, feita], ctx({ dia: "2026-12-15" })), T.semana([aberta, feita], ctx({ visao: "semana" }))]) {
+    assert.match(html, /data-ag-concluir="tarefa:5"/);
+    assert.match(html, /data-ag-editar="tarefa:5"/);
+    assert.match(html, /data-ag-reabrir="tarefa:6"/);
+    assert.doesNotMatch(html, /data-ag-concluir="tarefa:6"/);
+  }
+});
+
+test("semana: cada dia tem + para tarefa nova naquele dia; topo tem + Tarefa", () => {
+  const html = T.semana([], ctx({ visao: "semana" }));
+  assert.equal(conta(html, /data-ag-nova="2026-12-\d\d"/g), 7);
+  assert.match(T.topo(ctx()), /data-ag-nova="2026-12-14"/);
+});

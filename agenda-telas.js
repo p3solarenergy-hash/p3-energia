@@ -48,8 +48,13 @@
   const clique = (i, esc) => (i.link ? ` data-ag-item="${esc(i.id)}"` : i.fonte === "google" ? ` data-ag-info="${esc(i.id)}"` : "");
   const ponto = i => `<span class="ag-ponto ag-f-${i.fonte}"></span>`;
   function acoes(i, esc) {
-    if (i.fonte !== "whatsapp") return "";
     const id = esc(i.id);
+    // Tarefa: concluir (ou reabrir) e editar ali mesmo, sem ir para a tela de Tarefas.
+    if (i.fonte === "tarefa")
+      return `<span class="ag-acoes">${i.feito ? `<button type="button" class="ag-acao" data-ag-reabrir="${id}" title="Reabrir">↺</button>`
+        : `<button type="button" class="ag-acao" data-ag-concluir="${id}" title="Concluir">✓</button>`}`
+        + `<button type="button" class="ag-acao" data-ag-editar="${id}" title="Editar">✎</button></span>`;
+    if (i.fonte !== "whatsapp") return "";
     return `<span class="ag-acoes">${i.feito ? "" : `<button type="button" class="ag-acao" data-ag-feito="${id}" title="Marcar como feito">✓</button>`}`
       + `<button type="button" class="ag-acao" data-ag-remover="${id}" title="Tirar da agenda">✕</button>`
       + `<button type="button" class="ag-acao" data-ag-conversa="${id}" title="Abrir a conversa">💬</button></span>`;
@@ -74,7 +79,8 @@
     return `<div class="ag-topo"><div class="ag-grupo">${visoes}</div><div class="ag-grupo">${quem}</div>`
       + `<div class="ag-grupo ag-nav"><button type="button" class="ag-seta" data-ag-andar="-1" title="Anterior">‹</button>`
       + `<span class="ag-periodo">${ctx.esc(periodo(ctx))}</span><button type="button" class="ag-seta" data-ag-andar="1" title="Próximo">›</button>`
-      + `<button type="button" class="ag-pill" data-ag-hoje>Hoje</button></div><div class="ag-legenda">${legenda}</div>${vivo}</div>`;
+      + `<button type="button" class="ag-pill" data-ag-hoje>Hoje</button></div>`
+      + `<button type="button" class="ag-pill ag-nova" data-ag-nova="${ctx.dia}">+ Tarefa</button><div class="ag-legenda">${legenda}</div>${vivo}</div>`;
   }
 
   // ----- Hoje -----
@@ -94,7 +100,7 @@
     const linhas = [];
     for (const i of at.atrasados) {
       const quando = i.hora && i.dia === hoje ? `atrasado desde ${hh(i.hora)}` : `venceu ${ddmm(i.dia)}`;
-      linhas.push(`<div class="ag-li ag-li-atrasado"${clique(i, esc)}>${ponto(i)}<span>${esc(i.titulo)}${i.quem ? ` (${curto(i.quem)})` : ""} · ${quando}</span></div>`);
+      linhas.push(`<div class="ag-li ag-li-atrasado"${clique(i, esc)}>${ponto(i)}<span>${esc(i.titulo)}${i.quem ? ` (${curto(i.quem)})` : ""} · ${quando}</span>${acoes(i, esc)}</div>`);
     }
     if (at.maisAtrasados) linhas.push(`<div class="ag-li ag-li-atrasado"><span>+${at.maisAtrasados} ${at.maisAtrasados > 1 ? "atrasados" : "atrasado"}</span></div>`);
     for (const c of conflitosDe(itens, ctx.dia, ctx))
@@ -169,9 +175,9 @@
       const d = somaDias(ini, k), doDia = A.doDia(lista, d), oc = A.ocupacao(lista, d);
       const cls = ["ag-diacard", d === hoje ? "ag-hojecard" : "", oc.nivel === "cheio" ? "ag-cheio" : "", doDia.length ? "" : "ag-semitem"].filter(Boolean).join(" ");
       const chips = doDia.map(i => `<div class="${classes(i, ctx, "ag-chip")}"${clique(i, esc)}><b>${i.hora || "—"}</b>`
-        + `<span class="ag-tit">${esc(i.titulo)}</span>${i.quem ? `<span class="ag-marca">${i.quem === "Eduardo" ? "E" : "R"}</span>` : ""}</div>`).join("");
+        + `<span class="ag-tit">${esc(i.titulo)}</span>${i.quem ? `<span class="ag-marca">${i.quem === "Eduardo" ? "E" : "R"}</span>` : ""}${acoes(i, esc)}</div>`).join("");
       const avisos = conflitosDe(lista, d, ctx).map(c => `<div class="ag-aviso">⚠ ${esc(textoConflito(c))}</div>`).join("");
-      cartoes.push(`<div class="${cls}"><h5 data-ag-dia="${d}">${SEMANA[k]} ${Number(d.slice(8, 10))}${d === hoje ? ` <span class="ag-selo-hoje">hoje</span>` : ""}</h5>`
+      cartoes.push(`<div class="${cls}"><h5 data-ag-dia="${d}">${SEMANA[k]} ${Number(d.slice(8, 10))}${d === hoje ? ` <span class="ag-selo-hoje">hoje</span>` : ""}<button type="button" class="ag-mais-dia" data-ag-nova="${d}" title="Nova tarefa neste dia">+</button></h5>`
         + `<div class="ag-carga ag-carga-${oc.nivel}"><i style="width:${Math.min(100, oc.n * 12.5)}%"></i></div>${chips}${avisos}</div>`);
     }
     return `<div class="ag-semana">${cartoes.join("")}</div>`;
