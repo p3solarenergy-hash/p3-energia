@@ -16,6 +16,7 @@
     const eu = r.data && r.data[0];
     if (!eu) { await sb.auth.signOut(); return location.replace("login.html"); }
     if (eu.papel === "admin") return location.replace("index.html");
+    if (eu.papel === "engenharia") return location.replace("engenharia.html");
     $("#nome").textContent = eu.nome || eu.email;
     $("#papel").textContent = eu.papel === "dono" ? "Proprietário" : "Cliente";
     $("#titulo").textContent = eu.papel === "dono" ? "Seus extratos de repasse" : "Sua economia com a energia solar";

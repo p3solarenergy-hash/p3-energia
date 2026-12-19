@@ -16,7 +16,7 @@
     faturas: { prefix: "fa", required: ["uc_id", "referencia"], json: ["itens", "avisos"], fields: ["uc_id", "referencia", "competencia", "leitura_anterior", "leitura_atual", "dias", "vencimento", "emissao", "total", "valor_creditos", "sem_usina", "consumo_kwh", "compensado_kwh", "iluminacao_publica", "encargos", "bandeira_valor", "saldo_creditos_kwh", "geradora_conces", "nota_fiscal", "titular", "itens", "avisos", "origem", "documento_id", "obs"] },
     usina_mes: { prefix: "um", required: ["usina_id", "competencia"], json: ["custos"], fields: ["usina_id", "competencia", "arrendamento", "gestao_modo", "gestao_pct", "gestao_valor", "custos", "status", "geracao_kwh", "obs"] },
     projecoes: { prefix: "pj", fields: ["nome", "cliente", "params", "contas", "resumo", "obs"], required: ["nome"], json: ["params", "contas", "resumo"] },
-    obras: { prefix: "ob", required: ["nome"], json: ["itens", "lancamentos"], fields: ["nome", "contratante", "tipo", "cidade", "vendedor", "status", "data_inicio", "data_fim", "kwp", "carregadores_dc", "carregadores_ac", "potencia_kw", "modo", "venda", "custo", "custo_material", "custo_mao_obra", "custo_outros", "imposto_pct", "admin_pct", "gestao_pct", "desconto", "valor_contratado", "itens", "lancamentos", "solar", "origem", "obs"] },
+    obras: { prefix: "ob", required: ["nome"], json: ["itens", "lancamentos"], fields: ["nome", "contratante", "tipo", "cidade", "vendedor", "status", "data_inicio", "data_fim", "kwp", "carregadores_dc", "carregadores_ac", "potencia_kw", "modo", "venda", "custo", "custo_material", "custo_mao_obra", "custo_outros", "imposto_pct", "admin_pct", "gestao_pct", "desconto", "valor_contratado", "itens", "lancamentos", "solar", "origem", "obs", "drive_url", "fase", "eng_responsavel", "copel", "eng_obs"] },
     nf_regras: { prefix: "nr", required: [], json: ["usina_ids"], fields: ["tipo", "usina_ids", "incluir_uc", "usina_id", "cliente_id", "servico", "descricao", "emitente", "tomador", "dia", "valor_padrao", "custo_pct", "repasse", "ativo", "obs"] },
     notas_fiscais: { prefix: "nf", required: ["competencia"], json: ["usina_ids"], fields: ["tipo", "usina_ids", "incluir_uc", "regra_id", "usina_id", "cliente_id", "referencia", "geradora_valor", "custos_valor", "competencia", "emitente", "tomador", "numero", "data_emissao", "valor", "custo_pct", "gestao_valor", "repasse_valor", "repasse_status", "repasse_em", "arquivo", "status", "obs"] },
     propostas: { prefix: "pr", required: ["tipo"], json: ["dados"], fields: ["numero", "tipo", "cliente", "cidade", "vendedor", "status", "valor_total", "dados", "obra_id", "obs"] },
@@ -24,7 +24,7 @@
     p3_contas: { prefix: "pc", required: ["descricao"], fields: ["tipo", "descricao", "categoria", "por_conta", "contraparte", "valor", "vencimento", "status", "pago_em", "forma", "reembolso", "reembolsado_em", "grupo", "parcela", "documento", "codigo_barras", "pix", "anexo", "comprovante", "tarefa_id", "obs"] },
     creditos_lotes: { prefix: "cl", required: ["nome"], fields: ["nome", "usina_id", "dono_id", "dono_nome", "uc_origem", "uc_destino", "destino_nome", "arrendatario", "kwh_transferidos", "data_transferencia", "preco_uby_kwh", "preco_dono_kwh", "uby_ref", "status", "obs"] },
     creditos_mov: { prefix: "cm", required: ["lote_id", "competencia"], fields: ["lote_id", "competencia", "kwh_fatura", "kwh_uby", "fatura_ref", "valor_uby", "valor_dono", "recebido_uby", "pago_dono", "obs"] },
-    tarefas: { prefix: "tf", required: ["titulo"], fields: ["titulo", "descricao", "responsavel", "categoria", "prioridade", "status", "prazo", "hora", "concluida_em", "tipo", "duracao", "origem_tipo", "origem_id", "cliente", "cobrar_valor", "cobrar_dias", "cobranca_id"] },
+    tarefas: { prefix: "tf", required: ["titulo"], fields: ["titulo", "descricao", "responsavel", "categoria", "prioridade", "status", "prazo", "hora", "concluida_em", "tipo", "duracao", "origem_tipo", "origem_id", "cliente", "cobrar_valor", "cobrar_dias", "cobranca_id", "solicitante", "resposta", "entrega_link", "entregue_em"] },
     // Endereço secreto da agenda do Google (só admin; fica fora das cópias de segurança de propósito).
     agendas_google: { prefix: "ag", required: ["nome", "url"], fields: ["nome", "url", "cor", "ativo", "trabalho", "dono"] },
     // Compromissos de trabalho tirados do WhatsApp (e da rotina das 7h) para a Agenda do Cérebro. Remover = status "removido".
@@ -243,7 +243,7 @@
         if (row.valor != null && !(Number(row.valor) >= 0)) throw new Error("O valor não pode ser negativo.");
       }
       if (table === "tarefas") {
-        if (row.status && !["aberta", "andamento", "concluida"].includes(row.status)) throw new Error("Situação da tarefa inválida.");
+        if (row.status && !["aberta", "andamento", "entregue", "concluida"].includes(row.status)) throw new Error("Situação da tarefa inválida.");
         if (row.prioridade && !["alta", "media", "baixa"].includes(row.prioridade)) throw new Error("Prioridade: alta, média ou baixa.");
         if (row.prazo && !/^\d{4}-\d{2}-\d{2}$/.test(String(row.prazo))) throw new Error("Prazo deve ser AAAA-MM-DD.");
         if (row.hora && !/^\d{2}:\d{2}$/.test(String(row.hora))) throw new Error("Hora deve ser HH:MM.");

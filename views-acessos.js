@@ -1,4 +1,4 @@
-// Acessos: logins dos donos e clientes ao portal, e os relatórios publicados para cada um.
+// Acessos: logins dos donos e clientes ao portal, da engenharia (tela de obras), e os relatórios publicados para cada um.
 (function () {
   "use strict";
   const { esc, $, $$, api, toast, opts, modal, confirmar, formData, db, badge } = window.P3;
@@ -16,7 +16,7 @@
   }
 
   async function render(main) {
-    main.innerHTML = `<div class="head"><div><p class="kicker">Controle</p><h1>Acessos</h1><p>Logins dos donos e clientes ao portal. Eles só veem os relatórios que você publicar para eles, nada mais da base.</p></div>
+    main.innerHTML = `<div class="head"><div><p class="kicker">Controle</p><h1>Acessos</h1><p>Logins dos donos e clientes ao portal (só veem os relatórios que você publicar) e da engenharia (só a tela de obras e demandas, sem valores).</p></div>
       <div class="actions"><button class="btn primary" id="novo">+ Novo acesso</button></div></div><div class="card" id="corpoAcessos"><p class="muted">Carregando…</p></div>`;
     $("#novo").onclick = () => novo(main);
     let logins, pubs;
@@ -28,7 +28,7 @@
     $("#corpoAcessos").outerHTML = `
       <div class="card"><h2>Logins</h2>
       ${logins.length ? `<div class="table-wrap" style="box-shadow:none"><table><thead><tr><th>Pessoa</th><th>Tipo</th><th>E-mail</th><th>Último acesso</th><th>Situação</th><th></th></tr></thead><tbody>
-      ${logins.map(l => `<tr><td><b>${esc(nomeDe(l) || l.nome || "—")}</b></td><td>${l.papel === "dono" ? "Dono" : "Cliente"}</td><td class="mono">${esc(l.email)}</td><td>${esc(quando(l.ultimo_acesso))}${l.trocar_senha ? `<small>ainda com a senha provisória</small>` : ""}</td>
+      ${logins.map(l => `<tr><td><b>${esc(nomeDe(l) || l.nome || "—")}</b></td><td>${l.papel === "dono" ? "Dono" : l.papel === "engenharia" ? "Engenharia" : "Cliente"}</td><td class="mono">${esc(l.email)}</td><td>${esc(quando(l.ultimo_acesso))}${l.trocar_senha ? `<small>ainda com a senha provisória</small>` : ""}</td>
         <td>${l.ativo ? badge("Ativo", "ok") : badge("Desativado", "bad")}</td>
         <td class="right"><button class="btn ghost sm" data-a="nova_senha" data-u="${esc(l.user_id)}">Nova senha</button><button class="btn ghost sm" data-a="${l.ativo ? "desativar" : "reativar"}" data-u="${esc(l.user_id)}">${l.ativo ? "Desativar" : "Reativar"}</button><button class="btn ghost sm" data-a="excluir" data-u="${esc(l.user_id)}">Excluir</button></td></tr>`).join("")}
       </tbody></table></div>` : `<p class="muted" style="margin:0">Nenhum login ainda. Use <b>+ Novo acesso</b> quando quiser liberar o portal para um dono ou cliente.</p>`}</div>
@@ -61,20 +61,29 @@
   async function novo(main) {
     const D = db();
     const html = `<div class="grid-form">
-      <label class="f">Tipo<select name="papel" id="aPapel">${opts([["cliente", "Cliente (quem arrenda)"], ["dono", "Dono de usina"]], "cliente")}</select></label>
-      <label class="f">Quem<select name="alvo" id="aAlvo"></select></label>
+      <label class="f">Tipo<select name="papel" id="aPapel">${opts([["cliente", "Cliente (quem arrenda)"], ["dono", "Dono de usina"], ["engenharia", "Engenharia (obras e demandas, sem valores)"]], "cliente")}</select></label>
+      <label class="f" id="aQuem">Quem<select name="alvo" id="aAlvo"></select></label><label class="f" id="aNomeBox" hidden>Nome<input name="nome" id="aNome" placeholder="Ex.: Alan" autocomplete="off"></label>
       <label class="f wide">E-mail de acesso<input name="email" type="email" autocomplete="off" placeholder="pessoa@empresa.com.br"></label></div>
-      <p class="muted" style="font-size:12.5px">A pessoa recebe uma senha provisória e cria a dela no primeiro acesso. Ela só vê os relatórios que você publicar para ela.</p>`;
+      <p class="muted" style="font-size:12.5px">A pessoa recebe uma senha provisória e cria a dela no primeiro acesso. Dono e cliente só veem os relatórios publicados; engenharia só vê obras, fase, Copel e demandas, sem venda nem custo.</p>`;
     let criado = null;
     const p = modal("Novo acesso ao portal", html, {
       saveLabel: "Criar acesso",
       onSave: async bg => {
         const d = formData(bg);
+        if (d.papel === "engenharia") {
+          if (!d.nome) throw new Error("Escreva o nome (ex.: Alan).");
+          criado = await api("acessos", { method: "POST", body: { acao: "criar", email: d.email, papel: "engenharia", nome: d.nome } });
+          return;
+        }
         if (!d.alvo) throw new Error("Escolha quem vai receber o acesso.");
         criado = await api("acessos", { method: "POST", body: { acao: "criar", email: d.email, papel: d.papel, [d.papel === "dono" ? "dono_id" : "cliente_id"]: d.alvo } });
       }
     });
-    const encher = () => { const dono = $("#aPapel").value === "dono"; $("#aAlvo").innerHTML = opts((dono ? D.donos : D.clientes).map(x => [x.id, x.nome]), "", "Escolha…"); };
+    const encher = () => {
+      const papel = $("#aPapel").value, eng = papel === "engenharia";
+      $("#aQuem").hidden = eng; $("#aNomeBox").hidden = !eng;
+      if (!eng) $("#aAlvo").innerHTML = opts((papel === "dono" ? D.donos : D.clientes).map(x => [x.id, x.nome]), "", "Escolha…");
+    };
     $("#aPapel").onchange = encher; encher();
     if (await p && criado) { await render(main); mostrarSenha(criado.email, criado.senha); }
   }
