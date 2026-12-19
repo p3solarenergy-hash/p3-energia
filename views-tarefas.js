@@ -120,7 +120,7 @@
   function cartao(t) {
     const b = boardDe(t.categoria), h = hoje();
     const prazo = t.prazo ? `<span class="tf-prazo ${atrasada(t) ? "atr" : t.prazo === h && aberta(t) ? "hj" : ""}">📅 ${atrasada(t) ? "atrasada · " : t.prazo === h && aberta(t) ? "hoje · " : ""}${fmt.data(t.prazo)}${t.hora ? ` ${esc(t.hora)}` : ""}</span>` : `<span class="tf-prazo sem">sem prazo</span>`;
-    const prox = t.status === "aberta" ? ["andamento", "▶ Começar"] : t.status === "andamento" ? ["concluida", "✓ Concluir"] : null;
+    const prox = t.status === "aberta" ? ["andamento", "▶ Começar"] : (t.status === "andamento" || t.status === "entregue") ? ["concluida", t.status === "entregue" ? "✓ Aceitar entrega" : "✓ Concluir"] : null;
     return `<article class="tf-card ${t.status === "concluida" ? "feita" : ""} ${atrasada(t) ? "atrasada" : ""}" draggable="true" data-card="${esc(t.id)}" style="--c:${b.cor}" tabindex="0" aria-label="${esc(t.titulo)}">
       <div class="tf-card-top"><span class="tf-pri ${esc(t.prioridade || "media")}" title="Prioridade ${esc((PRIORIDADE[t.prioridade] || PRIORIDADE.media)[0])}"></span><b>${esc(t.titulo)}</b></div>
       ${t.cliente || t.descricao ? `<p>${esc([t.cliente, t.descricao].filter(Boolean).join(" · ").slice(0, 120))}</p>` : ""}
@@ -167,7 +167,7 @@
       const nome = ui.board === "__sem" ? "" : ui.board, b = boardDe(nome);
       const doBoard = tarefas.filter(t => (t.categoria || "") === nome && daResp(t));
       const limite = somaDias(h, -30);
-      const colunas = [["aberta", "A fazer", "📋"], ["andamento", "Em andamento", "⚙️"], ["concluida", "Concluída", "✅"]];
+      const colunas = [["aberta", "A fazer", "📋"], ["andamento", "Em andamento", "⚙️"], ...(doBoard.some(t => t.status === "entregue") ? [["entregue", "Entregue · aguardando aceite", "📦"]] : []), ["concluida", "Concluída", "✅"]];
       const atr = doBoard.filter(atrasada).length, feitas = doBoard.filter(t => t.status === "concluida" && String(t.concluida_em || "") >= limite);
       quadro.innerHTML = `
         <div class="tf-board-head" style="--c:${b.cor}"><span class="tf-tile-ic">${b.ic}</span><div><h2>${esc(nome || "Sem categoria")}</h2><p>${esc(b.desc)}</p></div>
