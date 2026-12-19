@@ -5,7 +5,7 @@
   "use strict";
   const { api, fmt, esc, $, $$, kpi, badge, opts, modal, confirmar, formData, toast } = window.P3;
   const ui = { aba: "boards", resp: "", cat: "", situacao: "abertas", busca: "", semanas: 0, board: "", boardResp: "" };
-  const RESPONSAVEIS = ["Eduardo", "Rafael"];
+  const RESPONSAVEIS = ["Eduardo", "Rafael", "Alan"];
   // Cada categoria é um board, com cor e ícone próprios para bater o olho e saber o que é o quê.
   const BOARDS = [
     { nome: "Vistoria", ic: "🔍", cor: "#2f7fc1", desc: "Visitas técnicas, inspeções e laudos" },
@@ -24,7 +24,7 @@
   const CATEGORIAS = BOARDS.map(b => b.nome);
   const chipCat = c => c ? `<span class="tf-chip" style="--c:${boardDe(c).cor}">${boardDe(c).ic} ${esc(c)}</span>` : "";
   const PRIORIDADE = { alta: ["Alta", "bad"], media: ["Média", "warn"], baixa: ["Baixa", ""] };
-  const SITUACAO = { aberta: ["Aberta", ""], andamento: ["Em andamento", "info"], concluida: ["Concluída", "ok"] };
+  const SITUACAO = { aberta: ["Aberta", ""], andamento: ["Em andamento", "info"], entregue: ["Entregue (aguardando aceite)", "warn"], concluida: ["Concluída", "ok"] };
   const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const somaDias = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const aberta = t => t.status !== "concluida";

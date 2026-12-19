@@ -27,8 +27,8 @@ const criarSenha = /type=(invite|recovery)/.test(location.hash);
 const sb = supabase.createClient(P3_CONFIG.url, P3_CONFIG.chave);
 const $ = id => document.getElementById(id);
 const erro = (t, ok) => { $("e").textContent = t; $("e").className = ok ? "e ok" : "e"; };
-// Cada perfil vai para a sua tela: P3 → gestão; dono e cliente → portal.
-const destino = async () => { const r = await sb.rpc("meu_perfil"); const p = r.data && r.data[0]; return p ? (p.papel === "admin" ? "index.html" : "portal.html") : null; };
+// Cada perfil vai para a sua tela: P3 → gestão; engenharia → obras e demandas; dono e cliente → portal.
+const destino = async () => { const r = await sb.rpc("meu_perfil"); const p = r.data && r.data[0]; return p ? (p.papel === "admin" ? "index.html" : p.papel === "engenharia" ? "engenharia.html" : "portal.html") : null; };
 const modoSenha = () => {
   $("t").textContent = "Crie a sua senha"; $("sub").textContent = "Escolha uma senha com pelo menos 8 caracteres.";
   $("email").hidden = true; $("email").required = false; $("esqueci").hidden = true;

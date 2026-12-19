@@ -7,6 +7,7 @@
   const { Base } = window.P3_BASE;
   const { Servico } = window.P3_SERVICO;
   const sb = window.supabase.createClient(window.P3_CONFIG.url, window.P3_CONFIG.chave);
+  window.P3_SB = sb; // a tela de Engenharia usa o mesmo login
   const base = new Base(sb), servico = new Servico(base);
   const R = window.P3_RELATORIOS, F = window.P3_FINANCEIRO, C = window.P3_CONFERENCIA;
   const CRUD = new Set(["donos", "clientes", "usinas", "ucs", "vinculos", "faturas", "usina_mes", "projecoes", "custos", "custos_fixos", "obras", "nf_regras", "notas_fiscais", "propostas", "tarefas", "agendas_google", "agenda_eventos", "laudos", "p3_contas", "creditos_lotes", "creditos_mov", "envios", "fechamento_marcas", "envios_vistos"]);
