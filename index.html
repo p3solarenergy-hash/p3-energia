@@ -27,51 +27,35 @@
     <aside class="side" id="side">
       <div class="brand"><svg class="logo-p3" viewBox="129 169 1743 757" role="img" aria-label="P3 Energy"><path class="lg-a" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path class="lg-b" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect class="lg-b" x="1061" y="461" width="636" height="162"/><text class="lg-a" x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg><small>Gestão de usinas</small></div>
       <nav id="nav">
-        <a href="#/" data-r="painel"><span class="ic">◧</span>Painel</a>
-        <a href="#/tarefas" data-r="tarefas"><span class="ic">☑</span>Tarefas <em id="tfAlert" hidden></em></a>
-        <a href="#/cerebro" data-r="cerebro"><span class="ic">◉</span>Cérebro (WhatsApp)</a>
-        <p class="nav-sep nav-grupo">Empresa P3</p>
-        <a href="#/financeiro-p3" data-r="financeiro-p3"><span class="ic">▣</span>Financeiro P3 <em id="fpAlert" hidden></em></a>
-        <a href="#/propostas" data-r="propostas"><span class="ic">✎</span>Propostas</a>
-        <a href="#/obras" data-r="obras"><span class="ic">⚒</span>Obras</a>
-        <a href="#/engenharia" data-r="engenharia"><span class="ic">⚙</span>Engenharia (Alan)</a>
-        <a href="#/comprovante" data-r="comprovante"><span class="ic">⎘</span>Lançar comprovante</a>
-        <a href="#/laudos" data-r="laudos"><span class="ic">▦</span>Relatórios técnicos</a>
-        <p class="nav-sep nav-grupo">Usinas</p>
-        <a href="#/linha" data-r="linha"><span class="ic">◷</span>Envios e pagamentos <em id="lnAlert" hidden></em></a>
-        <a href="#/fechar" data-r="fechar"><span class="ic">▥</span>Fechamento <em id="fcAlert" hidden></em></a>
-        <a href="#/faturas" data-r="faturas"><span class="ic">⇪</span>Faturas Copel</a>
-        <a href="#/fechamento" data-r="fechamento"><span class="ic">▤</span>Fechamento do mês</a>
-        <a href="#/financeiro" data-r="financeiro"><span class="ic">$</span>Financeiro usinas</a>
-        <a href="#/notas" data-r="notas"><span class="ic">§</span>NFs e cobranças <em id="nfAlert" hidden></em></a>
-        <a href="#/energia" data-r="energia"><span class="ic">ϟ</span>Energia e créditos</a>
-        <a href="#/creditos" data-r="creditos"><span class="ic">⇄</span>Créditos arrendados</a>
-        <a href="#/monitoramento" data-r="monitoramento"><span class="ic">☼</span>Monitoramento</a>
-        <a href="#/envios" data-r="envios"><span class="ic">✉</span>Envios do mês <em id="evAlert" hidden></em></a>
-        <a href="#/relatorios" data-r="relatorios"><span class="ic">⎙</span>Relatórios</a>
-        <a href="#/projecao" data-r="projecao"><span class="ic">↗</span>Projeção</a>
-        <p class="nav-sep">Cadastros das usinas</p>
-        <a href="#/usinas" data-r="usinas"><span class="ic">☀</span>Usinas</a>
-        <a href="#/clientes" data-r="clientes"><span class="ic">⌂</span>Clientes e UCs</a>
-        <a href="#/donos" data-r="donos"><span class="ic">◉</span>Donos</a>
-        <p class="nav-sep">Controle</p>
-        <a href="#/auditoria" data-r="auditoria"><span class="ic">✓</span>Auditoria <em id="navAlert" hidden></em></a>
-        <a href="#/acessos" data-r="acessos"><span class="ic">⚿</span>Acessos</a>
-        <a href="#/sistema" data-r="sistema"><span class="ic">⚙</span>Base e backups</a>
+        <a href="#/" data-s="inicio"><span class="ic">◧</span>Início <em class="soma" hidden></em></a>
+        <a href="#/engenharia" data-s="obras"><span class="ic">⚒</span>Obras <em class="soma" hidden></em></a>
+        <a href="#/linha" data-s="usinas"><span class="ic">☀</span>Usinas <em class="soma" hidden></em></a>
+        <a href="#/financeiro-p3" data-s="financeiro"><span class="ic">$</span>Financeiro <em class="soma" hidden></em></a>
+        <a href="#/energia" data-s="energia"><span class="ic">ϟ</span>Energia <em class="soma" hidden></em></a>
+        <a href="#/usinas" data-s="ajustes"><span class="ic">⚙</span>Cadastros e sistema <em class="soma" hidden></em></a>
       </nav>
       <div class="side-foot"><span class="dot"></span><span id="baseInfo">Base na nuvem</span></div>
       <a href="#" id="sair" class="btn ghost sm" style="margin-top:6px">Sair</a>
     </aside>
     <div class="fundo-menu" id="fundoMenu"></div>
     <header class="mobile-top"><svg class="logo-p3" viewBox="129 169 1743 757" role="img" aria-label="P3 Energy"><path class="lg-a" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path class="lg-b" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect class="lg-b" x="1061" y="461" width="636" height="162"/><text class="lg-a" x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg></header>
-    <main id="main" tabindex="-1"><div class="loading">Carregando a base…</div></main>
-    <nav class="abas-app" id="tabs" aria-label="Abas">
-      <a href="#/" data-r="painel"><span class="ic">◧</span>Painel</a>
-      <a href="#/faturas" data-r="faturas"><span class="ic">⇪</span>Faturas</a>
-      <a href="#/linha" data-r="linha"><span class="ic">◷</span>Envios</a>
-      <a href="#/fechar" data-r="fechar"><span class="ic">▥</span>Fechamento</a>
-      <a href="#/relatorios" data-r="relatorios"><span class="ic">⎙</span>Relatórios</a>
-      <button type="button" id="menuBtn" aria-label="Abrir o menu completo"><span class="ic">☰</span>Mais</button>
+    <div class="conteudo">
+      <nav class="sub-abas" id="sub" aria-label="Telas da área">
+        <div class="sub-grupo" data-s="inicio" hidden><a href="#/" data-r="painel">Painel</a><a href="#/tarefas" data-r="tarefas">Tarefas <em id="tfAlert" hidden></em></a><a href="#/cerebro" data-r="cerebro">WhatsApp</a></div>
+        <div class="sub-grupo" data-s="obras" hidden><a href="#/engenharia" data-r="engenharia">Engenharia (Alan)</a><a href="#/obras" data-r="obras">Obras e custos</a><a href="#/propostas" data-r="propostas">Propostas</a><a href="#/laudos" data-r="laudos">Relatórios técnicos</a><a href="#/comprovante" data-r="comprovante">Lançar comprovante</a></div>
+        <div class="sub-grupo" data-s="usinas" hidden><a href="#/linha" data-r="linha">Envios e pagamentos <em id="lnAlert" hidden></em></a><a href="#/fechar" data-r="fechar">Fechamento <em id="fcAlert" hidden></em></a><a href="#/faturas" data-r="faturas">Faturas Copel</a><a href="#/notas" data-r="notas">NFs e cobranças <em id="nfAlert" hidden></em></a><a href="#/relatorios" data-r="relatorios">Relatórios</a><a href="#/envios" data-r="envios">Checklist de envios <em id="evAlert" hidden></em></a><a href="#/fechamento" data-r="fechamento">Fechamento detalhado</a></div>
+        <div class="sub-grupo" data-s="financeiro" hidden><a href="#/financeiro-p3" data-r="financeiro-p3">Empresa P3 <em id="fpAlert" hidden></em></a><a href="#/financeiro" data-r="financeiro">Usinas</a><a href="#/projecao" data-r="projecao">Projeção (cliente novo)</a></div>
+        <div class="sub-grupo" data-s="energia" hidden><a href="#/energia" data-r="energia">Energia e créditos</a><a href="#/creditos" data-r="creditos">Créditos arrendados</a><a href="#/monitoramento" data-r="monitoramento">Monitoramento</a></div>
+        <div class="sub-grupo" data-s="ajustes" hidden><a href="#/usinas" data-r="usinas">Usinas</a><a href="#/clientes" data-r="clientes">Clientes e UCs</a><a href="#/donos" data-r="donos">Donos</a><a href="#/auditoria" data-r="auditoria">Auditoria <em id="navAlert" hidden></em></a><a href="#/acessos" data-r="acessos">Acessos</a><a href="#/sistema" data-r="sistema">Base e backups</a></div>
+      </nav>
+      <main id="main" tabindex="-1"><div class="loading">Carregando a base…</div></main>
+    </div>
+    <nav class="abas-app" id="tabs" aria-label="Áreas">
+      <a href="#/" data-s="inicio"><span class="ic">◧</span>Início<em class="soma" hidden></em></a>
+      <a href="#/engenharia" data-s="obras"><span class="ic">⚒</span>Obras<em class="soma" hidden></em></a>
+      <a href="#/linha" data-s="usinas"><span class="ic">☀</span>Usinas<em class="soma" hidden></em></a>
+      <a href="#/financeiro-p3" data-s="financeiro"><span class="ic">$</span>Financeiro<em class="soma" hidden></em></a>
+      <button type="button" id="menuBtn" aria-label="Abrir as outras áreas"><span class="ic">☰</span>Mais<em class="soma" hidden></em></button>
     </nav>
   </div>
   <div id="toasts" aria-live="polite"></div>

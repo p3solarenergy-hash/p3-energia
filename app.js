@@ -135,12 +135,32 @@
     const [name, ...params] = hash.split("/").map(decodeURIComponent);
     const route = name || "painel";
     state.route = route; state.params = params;
-    $$("#nav a, #tabs a").forEach(a => a.classList.toggle("on", a.dataset.r === route));
+    marcarArea(route);
     $("#side").classList.remove("open");
     const view = state.views[route] || state.views.painel;
     const main = $("#main");
     try { await view.render(main, params); } catch (e) { console.error(e); main.innerHTML = `<div class="note bad">Erro ao abrir a tela: ${esc(e.message)}</div>`; }
   }
+  // ───────── áreas: o menu tem 6 áreas; cada uma mostra as suas telas em abas no topo ─────────
+  const areaDa = route => { const a = $(`#sub a[data-r="${CSS.escape(route)}"]`); return a ? a.closest(".sub-grupo").dataset.s : "inicio"; };
+  const NO_MAIS = ["energia", "ajustes"]; // áreas que no celular ficam dentro do "Mais"
+  function marcarArea(route) {
+    const area = areaDa(route);
+    $$(".sub-grupo").forEach(g => { g.hidden = g.dataset.s !== area; });
+    $$("#sub a").forEach(a => a.classList.toggle("on", a.dataset.r === route));
+    $$("#nav a, #tabs a").forEach(a => a.classList.toggle("on", a.dataset.s === area));
+    $("#menuBtn").classList.toggle("on", NO_MAIS.includes(area));
+    const ativa = $("#sub a.on"); if (ativa) ativa.scrollIntoView({ block: "nearest", inline: "center" });
+  }
+  // Número de pendências de cada tela somado na área (menu lateral e abas do celular).
+  function somarAlertas() {
+    const soma = {};
+    $$("#sub em[id]").forEach(e => { if (e.hidden) return; const s = e.closest(".sub-grupo").dataset.s; soma[s] = (soma[s] || 0) + (Number(e.textContent) || 0); });
+    const pinta = (el, n) => { if (!el) return; el.hidden = !n; el.textContent = n || ""; };
+    $$("#nav a, #tabs a").forEach(a => pinta($(".soma", a), soma[a.dataset.s]));
+    pinta($("#menuBtn .soma"), NO_MAIS.reduce((t, s) => t + (soma[s] || 0), 0));
+  }
+
   const go = h => { if (location.hash === h) render(); else location.hash = h; };
   const refresh = async () => { await load(); await render(); };
 
@@ -148,6 +168,7 @@
     $("#menuBtn").onclick = () => $("#side").classList.toggle("open");
     $("#fundoMenu").onclick = () => $("#side").classList.remove("open");
     window.addEventListener("hashchange", render);
+    new MutationObserver(somarAlertas).observe($("#sub"), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
     try { await load(); } catch (e) { $("#main").innerHTML = `<div class="note bad">Não consegui abrir a base (${esc(e.message)}). Confira a internet e recarregue a página.</div>`; fecharAbertura(); return; }
     await render();
     fecharAbertura();
