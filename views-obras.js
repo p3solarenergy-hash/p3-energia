@@ -20,7 +20,7 @@
   const dec = (v, d = 2) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: d });
 
   const CONTRATANTE = { uby: "Uby", terceiro: "Terceiro", p3: "P3 (venda própria)" };
-  const STATUS = { orcamento: ["Orçamento", "info"], andamento: ["Em andamento", "warn"], concluida: ["Concluída", "ok"], cancelada: ["Cancelada", "bad"] };
+  const STATUS = { estudo: ["Estudo", ""], orcamento: ["Orçamento", "info"], andamento: ["Em andamento", "warn"], concluida: ["Concluída", "ok"], cancelada: ["Cancelada", "bad"] };
   const TIPOS = ["Eletroposto DC", "Carregador EV comercial", "Carregador EV residencial", "Usina solar", "Sistema solar residencial", "Sistema solar comercial", "Manutenção", "Outros"];
   const CATEGORIAS = ["Equipamentos", "Infra elétrica", "Obra civil", "TI & Telecom", "Segurança", "Sinalização", "Engenharia", "Licenças", "Implantação", "Logística", "Proteção", "Projetos", "Limpeza", "Mão de obra", "Material", "Outros"];
   // Modelo das planilhas de carregadores (aba "Orçamento Projeto"). Quantidade zerada: você preenche o que entra.
@@ -188,7 +188,7 @@
     const F = filtro;
     const lista = obras.filter(o => (F.contratante === "todos" || (o.contratante || "p3") === F.contratante) && (F.ano === "todos" || ano(o) === F.ano) && (F.status === "todos" || (o.status || "concluida") === F.status)
       && (!F.busca || `${o.nome} ${o.tipo || ""} ${o.cidade || ""} ${o.vendedor || ""}`.toLowerCase().includes(F.busca.toLowerCase())));
-    const validas = lista.filter(o => o.status !== "cancelada" && o.status !== "orcamento");
+    const validas = lista.filter(o => !["cancelada", "orcamento", "estudo"].includes(o.status));
     const T = validas.reduce((t, o) => ({ venda: t.venda + o._c.venda, custo: t.custo + o._c.custo, lucro: t.lucro + o._c.lucro, kwp: t.kwp + n(o.kwp), pag: t.pag + o._c.pag, rec: t.rec + o._c.rec, aRec: t.aRec + (o._c.rec ? o._c.venda - o._c.rec : 0) }), { venda: 0, custo: 0, lucro: 0, kwp: 0, pag: 0, rec: 0, aRec: 0 });
     const andamento = lista.filter(o => o.status === "andamento").length, orcam = lista.filter(o => o.status === "orcamento").length;
     const porAno = agrupar(validas.filter(o => dataRef(o)), ano).sort((a, b) => a.k.localeCompare(b.k));
