@@ -129,8 +129,8 @@
     $("#cpArq").onchange = e => { adicionar([...e.target.files].map(file => ({ file }))); e.target.value = ""; };
     try { obras = (await api("obras")).filter(o => o.status !== "cancelada"); } catch (e) { $("#cpFila").innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
     if (window.P3.state.route !== "comprovante") return;
-    const ordem = { andamento: 0, orcamento: 1, concluida: 2 };
-    obras.sort((a, b) => (ordem[a.status] ?? 3) - (ordem[b.status] ?? 3) || a.nome.localeCompare(b.nome));
+    const ordem = { andamento: 0, orcamento: 1, estudo: 2, concluida: 3 };
+    obras.sort((a, b) => (ordem[a.status] ?? 4) - (ordem[b.status] ?? 4) || a.nome.localeCompare(b.nome));
     const ja = new Set(fila.map(x => x.chave).filter(Boolean));
     const chegaram = (await doCompartilhar()).filter(x => !ja.has(x.chave));
     if (chegaram.length) adicionar(chegaram); else desenhar();

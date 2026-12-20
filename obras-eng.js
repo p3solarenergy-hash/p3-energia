@@ -166,13 +166,13 @@
           <select id="egObra" aria-label="Filtrar por obra" class="eg-btn sec"><option value="">Todas as obras</option>${P.obras.map(o => `<option value="${esc(o.id)}"${ui.obra === o.id ? " selected" : ""}>${esc(o.nome)}</option>`).join("")}</select>
           <label style="font-size:13px"><input type="checkbox" id="egConc" ${ui.concluidas ? "checked" : ""}> mostrar concluídas</label></div>
         <div class="eg-cols">${coluna("Comercial → Engenharia", "pedidos para o Alan", paraEng)}${coluna("Engenharia → Comercial", "pedidos para Eduardo e Rafael", paraCom)}</div>
-        <h2>Obras</h2><p class="eg-sub">Em andamento e em orçamento. A pasta do Drive é onde os Claudes leem e registram o Estado da Obra.</p>
+        <h2>Obras</h2><p class="eg-sub">Em andamento, em orçamento e em estudo. A pasta do Drive é onde os Claudes leem e registram o Estado da Obra.</p>
         <div class="eg-obras">${P.obras.map(o => {
           const c = o.copel || {}, ab = abertas.filter(d => d.obra_id === o.id), u = o.uby || {};
           const equip = [o.carregadores_dc ? `${o.carregadores_dc} DC` : "", o.carregadores_ac ? `${o.carregadores_ac} AC` : "", o.potencia_kw ? `${o.potencia_kw} kW` : "", o.kwp ? `${o.kwp} kWp` : ""].filter(Boolean).join(" · ");
           return `<div class="eg-obra">
             <h3>${esc(o.nome)}</h3><div class="c">${esc([o.tipo, equip].filter(Boolean).join(" · "))}<br>${esc(o.cidade || "")}</div>
-            <div><span class="eg-b ${o.fase === "entregue" ? "ok" : "info"}">${esc(nomeFase(o.fase))}</span> ${o.status === "orcamento" ? `<span class="eg-b">orçamento</span>` : ""} ${ab.length ? `<span class="eg-b ${ab.some(atrasada) ? "bad" : "warn"}">${ab.length} demanda${ab.length > 1 ? "s" : ""}</span>` : ""}</div>
+            <div><span class="eg-b ${o.fase === "entregue" ? "ok" : "info"}">${esc(nomeFase(o.fase))}</span> ${o.status === "orcamento" ? `<span class="eg-b">orçamento</span>` : o.status === "estudo" ? `<span class="eg-b">estudo</span>` : ""} ${ab.length ? `<span class="eg-b ${ab.some(atrasada) ? "bad" : "warn"}">${ab.length} demanda${ab.length > 1 ? "s" : ""}</span>` : ""}</div>
             ${u.progresso != null ? `<div class="c">Checklist na Uby: ${esc(u.progresso)}%${u.entrega ? ` · entrega ${esc(data(u.entrega))}` : ""}</div><div class="eg-prog"><i style="width:${Math.min(100, Number(u.progresso) || 0)}%"></i></div>` : ""}
             ${Object.keys(c).length ? `<div class="cp"><b>Copel${c.processo ? " · " + esc(c.processo) : ""}</b>${c.situacao ? ` — ${esc(c.situacao)}` : ""}${c.protocolo ? `<br>Protocolo ${esc(c.protocolo)}` : ""}${c.pedido_em ? ` · pedido ${esc(data(c.pedido_em))}` : ""}${c.previsao ? ` · previsão ${esc(data(c.previsao))}` : ""}${c.obs ? `<br>${esc(c.obs)}` : ""}</div>` : `<div class="c">Copel: nada registrado</div>`}
             ${o.eng_obs ? `<div class="c">${esc(o.eng_obs)}</div>` : ""}

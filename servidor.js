@@ -81,7 +81,8 @@
     if (!t || t.status !== "concluida" || !(Number(t.cobrar_valor) > 0) || t.cobranca_id) return;
     const d = new Date(Date.now() - 3 * 3600 * 1000); d.setUTCDate(d.getUTCDate() + (Number(t.cobrar_dias) || 7));
     let origem = "";
-    if (t.origem_tipo && t.origem_id) { const o = await base.get(t.origem_tipo === "laudo" ? "laudos" : "propostas", t.origem_id).catch(() => null); if (o) origem = `${t.origem_tipo === "laudo" ? "Relatório técnico" : "Proposta"} ${o.numero || ""}`.trim(); }
+    if (t.origem_tipo === "obra" && t.origem_id) { const o = await base.get("obras", t.origem_id).catch(() => null); if (o) origem = `Obra ${o.nome}`; }
+    else if (t.origem_tipo && t.origem_id) { const o = await base.get(t.origem_tipo === "laudo" ? "laudos" : "propostas", t.origem_id).catch(() => null); if (o) origem = `${t.origem_tipo === "laudo" ? "Relatório técnico" : "Proposta"} ${o.numero || ""}`.trim(); }
     const conta = await base.insert("p3_contas", {
       tipo: "receber", descricao: `Cobrança: ${t.titulo}`, categoria: t.origem_tipo === "proposta" ? "Obras" : "Serviços",
       contraparte: t.cliente || null, por_conta: "p3", valor: t.cobrar_valor, vencimento: d.toISOString().slice(0, 10), status: "aberto",

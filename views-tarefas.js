@@ -470,9 +470,12 @@
   async function editar(main, orig) {
     const t = { ...orig };
     const ponteOk = await api("google-ponte").then(r => r.conectado).catch(() => false);
-    // Pipeline: de qual relatório técnico ou proposta esta tarefa saiu (para virar cobrança quando concluir).
-    const [laudos, propostas] = await Promise.all([api("laudos").catch(() => []), api("propostas").catch(() => [])]);
-    const origens = [...propostas.map(p => [`proposta:${p.id}`, `Proposta ${p.numero || ""} · ${p.cliente || ""}${p.valor_total ? ` · ${fmt.brl(p.valor_total)}` : ""}`, p]),
+    // Pipeline: de qual obra, relatório técnico ou proposta esta tarefa saiu (para virar cobrança quando concluir).
+    const [laudos, propostas, obras] = await Promise.all([api("laudos").catch(() => []), api("propostas").catch(() => []), api("obras").catch(() => [])]);
+    const ST_OBRA = { estudo: "em estudo", orcamento: "em orçamento", andamento: "em andamento" };
+    const obrasOrig = obras.filter(o => ST_OBRA[o.status] || (t.origem_tipo === "obra" && t.origem_id === o.id)).sort((a, b) => a.nome.localeCompare(b.nome))
+      .map(o => [`obra:${o.id}`, `Obra ${o.nome}${ST_OBRA[o.status] ? ` · ${ST_OBRA[o.status]}` : ""}`, { cliente: o.nome, obra: true }]);
+    const origens = [...obrasOrig, ...propostas.map(p => [`proposta:${p.id}`, `Proposta ${p.numero || ""} · ${p.cliente || ""}${p.valor_total ? ` · ${fmt.brl(p.valor_total)}` : ""}`, p]),
       ...laudos.map(l => [`laudo:${l.id}`, `Relatório ${l.numero || ""} · ${l.cliente || ""}`, l])];
     const origemAtual = t.origem_tipo && t.origem_id ? `${t.origem_tipo}:${t.origem_id}` : "";
     if (origemAtual && !origens.some(o => o[0] === origemAtual)) origens.push([origemAtual, t.origem_tipo === "fechamento" ? `Fechamento do mês (${String(t.origem_id).slice(0, 7)})` : "Origem apagada", {}]);
@@ -487,7 +490,7 @@
         <label class="f" id="tfDurBox">Duração<select name="duracao">${opts([[30, "30 min"], [60, "1 hora"], [90, "1h30"], [120, "2 horas"], [180, "3 horas"], [240, "4 horas"], [480, "8 horas"]], t.duracao || 60)}</select></label>
         <label class="f">Prioridade<select name="prioridade">${opts(Object.entries(PRIORIDADE).map(([k, [l]]) => [k, l]), t.prioridade || "media")}</select></label>
         <label class="f">Situação<select name="status">${opts(Object.entries(SITUACAO).map(([k, [l]]) => [k, l]), t.status || "aberta")}</select></label>
-        <label class="f wide">Vinculado a<select name="origem" id="tfOrigem">${opts(origens.map(o => [o[0], o[1]]), origemAtual, "Nada (tarefa avulsa)")}</select><small>relatório técnico ou proposta de onde saiu este serviço</small></label>
+        <label class="f wide">Vinculado a<select name="origem" id="tfOrigem">${opts(origens.map(o => [o[0], o[1]]), origemAtual, "Nada (tarefa avulsa)")}</select><small>obra, relatório técnico ou proposta de onde saiu este serviço</small></label>
         <label class="f">Cliente<input name="cliente" value="${esc(t.cliente || "")}"></label>
         <label class="f">Cobrar ao concluir (R$)<input name="cobrar_valor" inputmode="decimal" value="${t.cobrar_valor ? esc(fmt.num(t.cobrar_valor, 2)) : ""}" placeholder="vazio = não cobra"></label>
         <label class="f">Vence em (dias)<input name="cobrar_dias" inputmode="numeric" value="${esc(t.cobrar_dias || 7)}"></label>
@@ -523,7 +526,7 @@
       const cli = $('[name="cliente"]', bg), val = $('[name="cobrar_valor"]', bg), tit = $('[name="titulo"]', bg);
       if (!cli.value && o[2].cliente) cli.value = o[2].cliente;
       if (!val.value && o[2].valor_total) val.value = fmt.num(o[2].valor_total, 2);
-      if (!tit.value) tit.value = `${e.target.value.startsWith("laudo") ? "Executar serviço do relatório" : "Executar proposta"} ${o[2].numero || ""} · ${o[2].cliente || ""}`.trim();
+      if (!tit.value && !o[2].obra) tit.value = `${e.target.value.startsWith("laudo") ? "Executar serviço do relatório" : "Executar proposta"} ${o[2].numero || ""} · ${o[2].cliente || ""}`.trim();
     };
     if (t._preencher) $("#tfOrigem", bg).onchange({ target: $("#tfOrigem", bg) });
     if (ag) ag.onclick = e => { if (!$('[name="prazo"]', bg).value) { e.preventDefault(); toast("Coloque um prazo para mandar para a agenda.", "bad"); } };
