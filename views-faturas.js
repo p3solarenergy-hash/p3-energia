@@ -265,6 +265,7 @@
         <label class="f">Créditos da usina (R$)<input name="valor_creditos" inputmode="decimal" value="${esc(v.valor_creditos)}"><small>soma das linhas "Energia injetada", em valor positivo</small></label>
         <label class="f">Consumo (kWh)<input name="consumo_kwh" inputmode="decimal" value="${esc(v.consumo_kwh)}"></label>
         <label class="f">Compensado (kWh)<input name="compensado_kwh" inputmode="decimal" value="${esc(v.compensado_kwh)}"></label>
+        <label class="f">Carregador EV no medidor (kWh)<input name="kwh_carregador" inputmode="decimal" value="${esc(v.kwh_carregador == null ? "" : v.kwh_carregador)}" placeholder="vazio = sem carregador"><small>recargas da Uby no período de leitura; separa posto e carregador no extrato · <a href="#" id="fatCarUby">buscar na Uby</a> <span id="fatCarMsg"></span></small></label>
         <label class="f wide">Observação<textarea name="obs">${esc(v.obs || "")}</textarea></label>
       </div>
       ${f ? `<hr class="sep"><button class="btn danger sm" id="excluirFat">Excluir esta fatura</button>` : ""}`;
@@ -275,6 +276,23 @@
         toast("Fatura salva.", "ok");
       }
     });
+    // kWh do carregador: lê na Uby as recargas do período de leitura desta fatura (mesma UC).
+    const car = $("#fatCarUby");
+    if (car) car.onclick = async e => {
+      e.preventDefault();
+      const bg = car.closest(".modal-bg") || document, msg = $("#fatCarMsg", bg), inp = $("[name=kwh_carregador]", bg);
+      const uc = D.by.ucs.get($("[name=uc_id]", bg).value);
+      if (!uc || !uc.numero) { msg.textContent = "Escolha a UC."; return; }
+      if (!f || !f.leitura_atual) { msg.textContent = "Esta fatura não tem a data da leitura; preencha o kWh à mão."; return; }
+      msg.textContent = "Lendo na Uby…";
+      try {
+        const r = await api("ponte-uby-creditos", { method: "POST", body: { uc: uc.numero } });
+        if (!r.ativa) throw new Error(r.erro || "Leitura da Uby desligada.");
+        const x = (r.meses || []).find(y => y.leitura_fim === f.leitura_atual || (y.leitura_inicio && y.leitura_inicio === f.leitura_anterior));
+        if (!x) { msg.textContent = `A Uby não tem esta fatura (leitura até ${fmt.data(f.leitura_atual)}) com recargas.`; return; }
+        inp.value = String(x.kwh); msg.textContent = `Uby: ${fmt.kwh(x.kwh)} de ${fmt.data(x.leitura_inicio)} a ${fmt.data(x.leitura_fim)}.`;
+      } catch (err) { msg.textContent = err.message; }
+    };
     const ex = $("#excluirFat");
     if (ex) ex.onclick = async () => {
       if (!await confirmar("Excluir fatura", "A fatura sai dos cálculos. O registro completo fica guardado na auditoria e o PDF continua arquivado.", "Excluir")) return;

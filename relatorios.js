@@ -126,6 +126,56 @@ function grafico(meses, series, opts) {
   <div class="legend">${series.map(sr => `<i style="background:${sr.cor}"></i>${esc(sr.nome)}`).join("")}</div>`;
 }
 
+// ───────── Carregador EV no mesmo medidor (ex.: posto Robert Koch / Malassisé) ─────────
+// A fatura da Copel mede o posto e o carregador juntos. faturas.kwh_carregador = kWh das recargas
+// registradas na Uby dentro do período de leitura da fatura. Cada parte leva a sua fração do consumo
+// em todos os valores (mesma tarifa, mesmos créditos e mesmo arrendamento por kWh).
+const PARTES = ["consumo", "sem", "com", "arr", "ger", "custo", "eco"];
+function carregadorDe(db) {
+  const fatById = new Map((db.faturas || []).map(f => [f.id, f]));
+  const kwhCar = u => sum((u.faturas || []).map(id => fatById.get(id) || {}), f => f.kwh_carregador);
+  const tem = ucs => ucs.some(u => kwhCar(u) > 0);
+  const divide = ucs => {
+    const car = Object.fromEntries(PARTES.map(k => [k, 0])), posto = Object.fromEntries(PARTES.map(k => [k, 0]));
+    for (const u of ucs) {
+      const consumo = Number(u.consumoKwh) || 0, k = Math.min(kwhCar(u), consumo), fr = consumo > 0 ? k / consumo : 0;
+      const v = { consumo, sem: u.semUsina, com: u.comUsina, arr: u.arrendamento, ger: u.geradora, custo: u.custoTotal, eco: u.economia };
+      for (const c of PARTES) { const x = Number(v[c]) || 0; car[c] += c === "consumo" ? k : x * fr; posto[c] += c === "consumo" ? consumo - k : x * (1 - fr); }
+    }
+    return { car, posto };
+  };
+  const leituras = ucs => {
+    const fs = ucs.flatMap(u => (u.faturas || []).map(id => fatById.get(id))).filter(f => f && Number(f.kwh_carregador) > 0 && f.leitura_anterior && f.leitura_atual);
+    return fs.map(f => `${dataBR(f.leitura_anterior)} a ${dataBR(f.leitura_atual)}`);
+  };
+  return { kwhCar, tem, divide, leituras };
+}
+
+function secaoCarregador(db, meses, rotulo, temGer) {
+  const C = carregadorDe(db);
+  const ucs = meses.flatMap(m => m.ucs);
+  if (!C.tem(ucs)) return "";
+  const { car, posto } = C.divide(ucs);
+  const tot = Object.fromEntries(PARTES.map(k => [k, car[k] + posto[k]]));
+  const n0 = v => Math.round(Number(v) || 0).toLocaleString("pt-BR");
+  const rkwh = x => x.consumo > 0 ? (x.custo / x.consumo).toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 3, maximumFractionDigits: 3 }) : "—";
+  const linha = (nome, x, extra) => `<tr${extra ? ` style="${extra}"` : ""}><td><b>${esc(nome)}</b></td><td class="n">${n0(x.consumo)}</td><td class="n">${pct(tot.consumo ? x.consumo / tot.consumo : 0)}</td><td class="n neg">${brl(x.sem)}</td><td class="n">${brl(x.custo)}</td><td class="n pos"><b>${brl(x.eco)}</b></td><td class="n">${rkwh(x)}</td></tr>`;
+  const porMes = meses.length > 1 ? meses.filter(m => C.tem(m.ucs)).map(m => ({ m, ...C.divide(m.ucs) })) : [];
+  const lt = C.leituras(ucs);
+  return `<div class="section"><h2>Posto × carregador Uby <small>${esc(rotulo)}</small></h2>
+<div class="cards">
+  <div class="card"><small>Carregador Uby</small><b>${n0(car.consumo)} kWh</b><span>${pct(tot.consumo ? car.consumo / tot.consumo : 0)} do consumo da conta<br>Custo com usina ${brl(car.custo)}</span></div>
+  <div class="card dest"><small>Só o posto</small><b>${n0(posto.consumo)} kWh</b><span>Copel sem usina ${brl(posto.sem)}<br>Custo com usina ${brl(posto.custo)}</span></div>
+  <div class="card"><small>Economia do posto</small><b>${brl(posto.eco)}</b><span>${pct(posto.sem ? posto.eco / posto.sem : 0)} da conta do posto sozinho</span></div>
+</div>
+<table class="cli"><thead><tr><th>Parte</th><th class="n">Consumo kWh</th><th class="n">% do consumo</th><th class="n">Copel sem usina</th><th class="n">Custo com usina</th><th class="n">Economia</th><th class="n">R$/kWh com usina</th></tr></thead>
+<tbody>${linha("Posto", posto)}${linha("Carregador Uby", car)}</tbody>
+<tfoot>${linha("Total da conta", tot)}</tfoot></table>
+${porMes.length ? `<table class="cli" style="margin-top:8px"><thead><tr><th>Mês</th><th class="n">Carregador kWh</th><th class="n">Posto kWh</th><th class="n">Custo carregador</th><th class="n">Custo posto</th><th class="n">Economia posto</th></tr></thead>
+<tbody>${porMes.map(x => `<tr><td><b>${esc(motor.monthLabel(x.m.competencia))}</b></td><td class="n">${n0(x.car.consumo)}</td><td class="n">${n0(x.posto.consumo)}</td><td class="n">${brl(x.car.custo)}</td><td class="n">${brl(x.posto.custo)}</td><td class="n pos">${brl(x.posto.eco)}</td></tr>`).join("")}</tbody></table>` : ""}
+<p class="nota" style="margin-top:6px"><b>Como separamos.</b> O posto e o carregador usam o mesmo medidor da Copel. O consumo do carregador é a energia das recargas registradas na plataforma da Uby${lt.length ? ` no período de leitura da fatura (${esc(lt.join("; "))})` : " no período de leitura da fatura"}; o resto é do posto. Cada parte paga a sua fração do consumo em todos os valores (Copel, créditos da usina, arrendamento${temGer ? " e UC geradora" : ""}).</p></div>`;
+}
+
 // ───────────── Cliente ─────────────
 function cliente(db, q) {
   const cli = (db.clientes || []).find(c => c.id === q.cliente_id);
@@ -197,6 +247,7 @@ ${meses.some(m => m.parcial) ? `<div class="box" style="border-left-color:#b4372
 ${ucRows.length ? `<table class="cli"><thead><tr><th>Conta / endereço</th><th class="n">Consumo kWh</th><th class="n">Créditos kWh</th><th class="n">Copel sem usina</th><th class="n">Copel c/ usina</th><th class="n">Arrendamento</th>${temGer ? `<th class="n">UC geradora</th>` : ""}<th class="n">Custo total</th><th class="n">Economia</th><th class="n">%</th></tr></thead>
 <tbody>${ucRows.map(r => `<tr><td><b>${esc(r.uc.descricao || ucNum(r.uc))}</b><small>${esc(ucNum(r.uc))}${r.uc.endereco ? " · " + esc(r.uc.endereco) : ""}</small></td>${celulas(r)}</tr>`).join("")}</tbody>
 ${ucRows.length > 1 ? `<tfoot><tr><td>Total</td>${celulas({ consumo: T("consumo"), compensado: T("compensado"), sem: T("sem"), com: T("com"), arr: T("arr"), ger: T("ger"), custo: T("custo"), eco: T("eco") })}</tr></tfoot>` : ""}</table>` : `<p class="empty">Nenhuma fatura lançada neste período.</p>`}
+${secaoCarregador(db, meses, rotulo, temGer)}
 ${doAno.length ? `<div class="section"><h2>Extrato mensal ${ano}</h2>
 ${doAno.length > 1 ? `${combo(doAno)}<div class="legend"><i style="background:#9aae2e"></i>Economia do mês<i style="background:#53663a"></i>Acumulado ${ano}</div>` : ""}</div>
 <table class="cli" style="margin-top:8px"><thead><tr>${cabec}</tr></thead>
@@ -614,6 +665,18 @@ function resumo(db, tipo, q) {
   return null;
 }
 
+// Linhas do WhatsApp com o posto e o carregador separados (só quando a fatura tem kWh do carregador).
+function linhasCarregador(db, ucs, n0) {
+  const C = carregadorDe(db);
+  if (!C.tem(ucs)) return [];
+  const { car, posto } = C.divide(ucs);
+  return [
+    `🔌 *Posto × carregador Uby*`,
+    `⛽ Posto: ${n0(posto.consumo)} kWh · custo com usina ${brl(posto.custo)} · economia ${brl(posto.eco)}`,
+    `🚗 Carregador Uby: ${n0(car.consumo)} kWh · custo com usina ${brl(car.custo)}`, ""
+  ];
+}
+
 // Texto para mandar junto com o PDF do extrato do cliente no WhatsApp. Mesmos números do relatório.
 function textoWhats(db, q) {
   const cli = (db.clientes || []).find(c => c.id === q.cliente_id);
@@ -645,6 +708,7 @@ function textoWhats(db, q) {
     `🧾 Custo sem usina (Copel projetado): ${brl(sem)}`,
     `💡 Custo com usina + arrendamento: ${brl(sum(per, u => u.custoTotal))}`,
     `✅ *Economia ${q.de === q.ate ? "no mês" : "no período"}: ${brl(eco)} (${pct(sem ? eco / sem : 0)})*`, "",
+    ...linhasCarregador(db, per, n0),
     `📈 *Acumulado em ${ano}*`,
     `💰 Economia total: *${brl(sum(doAno, u => u.economia))}*`,
     `🔋 Créditos compensados: *${n0(sum(doAno, u => u.compensadoKwh))} kWh*`, "",
