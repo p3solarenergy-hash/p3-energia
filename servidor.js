@@ -7,6 +7,7 @@
   const { Base } = window.P3_BASE;
   const { Servico } = window.P3_SERVICO;
   const sb = window.supabase.createClient(window.P3_CONFIG.url, window.P3_CONFIG.chave);
+  window.P3_SB = sb; // a tela de Engenharia usa o mesmo login
   const base = new Base(sb), servico = new Servico(base);
   const R = window.P3_RELATORIOS, F = window.P3_FINANCEIRO, C = window.P3_CONFERENCIA;
   const CRUD = new Set(["donos", "clientes", "usinas", "ucs", "vinculos", "faturas", "usina_mes", "projecoes", "custos", "custos_fixos", "obras", "nf_regras", "notas_fiscais", "propostas", "tarefas", "agendas_google", "agenda_eventos", "laudos", "p3_contas", "creditos_lotes", "creditos_mov", "envios", "fechamento_marcas", "envios_vistos"]);
@@ -80,7 +81,8 @@
     if (!t || t.status !== "concluida" || !(Number(t.cobrar_valor) > 0) || t.cobranca_id) return;
     const d = new Date(Date.now() - 3 * 3600 * 1000); d.setUTCDate(d.getUTCDate() + (Number(t.cobrar_dias) || 7));
     let origem = "";
-    if (t.origem_tipo && t.origem_id) { const o = await base.get(t.origem_tipo === "laudo" ? "laudos" : "propostas", t.origem_id).catch(() => null); if (o) origem = `${t.origem_tipo === "laudo" ? "Relatório técnico" : "Proposta"} ${o.numero || ""}`.trim(); }
+    if (t.origem_tipo === "obra" && t.origem_id) { const o = await base.get("obras", t.origem_id).catch(() => null); if (o) origem = `Obra ${o.nome}`; }
+    else if (t.origem_tipo && t.origem_id) { const o = await base.get(t.origem_tipo === "laudo" ? "laudos" : "propostas", t.origem_id).catch(() => null); if (o) origem = `${t.origem_tipo === "laudo" ? "Relatório técnico" : "Proposta"} ${o.numero || ""}`.trim(); }
     const conta = await base.insert("p3_contas", {
       tipo: "receber", descricao: `Cobrança: ${t.titulo}`, categoria: t.origem_tipo === "proposta" ? "Obras" : "Serviços",
       contraparte: t.cliente || null, por_conta: "p3", valor: t.cobrar_valor, vencimento: d.toISOString().slice(0, 10), status: "aberto",
