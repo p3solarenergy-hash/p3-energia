@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-painel" viewBox="0 0 24 24"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z"/></symbol><symbol id="i-obras" viewBox="0 0 24 24"><path d="M3 20h18M5 20v-7l7-5 7 5v7M12 8V3M9 20v-5h6v5"/></symbol><symbol id="i-usinas" viewBox="0 0 24 24"><path d="M5 13h14l2 7H3zM12 13v7M4.2 16.5h15.6M12 3v2M6.5 5.5l1.2 1.2M17.5 5.5l-1.2 1.2M9 10a3 3 0 0 1 6 0"/></symbol><symbol id="i-dinheiro" viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h2a2 2 0 0 0 2-2V6M21 10h-2a2 2 0 0 1-2-2V6M3 14h2a2 2 0 0 1 2 2v2M21 14h-2a2 2 0 0 0-2 2v2"/><circle cx="12" cy="12" r="2.3"/></symbol><symbol id="i-energia" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol><symbol id="i-ajustes" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></symbol><symbol id="i-busca" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></symbol><symbol id="i-mais" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol><symbol id="i-sair" viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></symbol></svg>
   <div id="abertura" aria-label="Abrindo a P3" role="status">
     <svg class="logo-p3" viewBox="129 169 1743 757" aria-hidden="true"><path class="lg-a" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path class="lg-b" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect class="lg-b" x="1061" y="461" width="636" height="162"/><text class="lg-a" x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg>
     <p>Gestão de usinas</p>
@@ -26,35 +27,37 @@
     <aside class="side" id="side">
       <div class="brand"><svg class="logo-p3" viewBox="129 169 1743 757" role="img" aria-label="P3 Energy"><path class="lg-a" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path class="lg-b" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect class="lg-b" x="1061" y="461" width="636" height="162"/><text class="lg-a" x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg><small>Gestão de usinas</small></div>
       <nav id="nav">
-        <a href="#/" data-s="inicio"><span class="ic">◧</span>Início <em class="soma" hidden></em></a>
-        <a href="#/engenharia" data-s="obras"><span class="ic">⚒</span>Obras <em class="soma" hidden></em></a>
-        <a href="#/linha" data-s="usinas"><span class="ic">☀</span>Usinas <em class="soma" hidden></em></a>
-        <a href="#/financeiro-p3" data-s="financeiro"><span class="ic">$</span>Financeiro <em class="soma" hidden></em></a>
-        <a href="#/energia" data-s="energia"><span class="ic">ϟ</span>Energia <em class="soma" hidden></em></a>
-        <a href="#/usinas" data-s="ajustes"><span class="ic">⚙</span>Cadastros e sistema <em class="soma" hidden></em></a>
+        <a href="#/" data-s="inicio"><svg class="i" aria-hidden="true"><use href="#i-painel"/></svg>Início <em class="soma" hidden></em></a>
+        <a href="#/engenharia" data-s="obras"><svg class="i" aria-hidden="true"><use href="#i-obras"/></svg>Obras <em class="soma" hidden></em></a>
+        <a href="#/linha" data-s="usinas"><svg class="i" aria-hidden="true"><use href="#i-usinas"/></svg>Usinas <em class="soma" hidden></em></a>
+        <a href="#/financeiro-p3" data-s="financeiro"><svg class="i" aria-hidden="true"><use href="#i-dinheiro"/></svg>Financeiro <em class="soma" hidden></em></a>
+        <a href="#/energia" data-s="energia"><svg class="i" aria-hidden="true"><use href="#i-energia"/></svg>Energia <em class="soma" hidden></em></a>
+        <a href="#/usinas" data-s="ajustes"><svg class="i" aria-hidden="true"><use href="#i-ajustes"/></svg>Cadastros e sistema <em class="soma" hidden></em></a>
       </nav>
       <div class="side-foot"><span class="dot"></span><span id="baseInfo">Base na nuvem</span></div>
-      <a href="#" id="sair" class="btn ghost sm" style="margin-top:6px">Sair</a>
+      <a href="#" id="sair" class="btn ghost sm"><svg class="i" aria-hidden="true"><use href="#i-sair"/></svg>Sair</a>
     </aside>
     <div class="fundo-menu" id="fundoMenu"></div>
-    <header class="mobile-top"><svg class="logo-p3" viewBox="129 169 1743 757" role="img" aria-label="P3 Energy"><path class="lg-a" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path class="lg-b" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect class="lg-b" x="1061" y="461" width="636" height="162"/><text class="lg-a" x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg></header>
+    <header class="mobile-top"><svg class="logo-p3" viewBox="129 169 1743 757" role="img" aria-label="P3 Energy"><path class="lg-a" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path class="lg-b" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect class="lg-b" x="1061" y="461" width="636" height="162"/><text class="lg-a" x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg><button type="button" class="abrir-busca" data-buscar aria-label="Buscar em tudo"><svg class="i" aria-hidden="true"><use href="#i-busca"/></svg><span>Buscar em tudo</span><kbd>Ctrl K</kbd></button></header>
     <div class="conteudo">
-      <nav class="sub-abas" id="sub" aria-label="Telas da área">
+      <div class="topo"><nav class="sub-abas" id="sub" aria-label="Telas da área">
         <div class="sub-grupo" data-s="inicio" hidden><a href="#/" data-r="painel">Painel</a><a href="#/tarefas" data-r="tarefas">Tarefas <em id="tfAlert" hidden></em></a><a href="#/cerebro" data-r="cerebro">WhatsApp</a></div>
         <div class="sub-grupo" data-s="obras" hidden><a href="#/engenharia" data-r="engenharia">Engenharia (Alan)</a><a href="#/obras" data-r="obras">Obras e custos</a><a href="#/propostas" data-r="propostas">Propostas</a><a href="#/laudos" data-r="laudos">Relatórios técnicos</a><a href="#/comprovante" data-r="comprovante">Lançar comprovante</a></div>
-        <div class="sub-grupo" data-s="usinas" hidden><a href="#/linha" data-r="linha">Envios e pagamentos <em id="lnAlert" hidden></em></a><a href="#/fechar" data-r="fechar">Fechamento <em id="fcAlert" hidden></em></a><a href="#/faturas" data-r="faturas">Faturas Copel</a><a href="#/notas" data-r="notas">NFs e cobranças <em id="nfAlert" hidden></em></a><a href="#/relatorios" data-r="relatorios">Relatórios</a><a href="#/envios" data-r="envios">Checklist de envios <em id="evAlert" hidden></em></a><a href="#/fechamento" data-r="fechamento">Fechamento detalhado</a></div>
+        <div class="sub-grupo" data-s="usinas" hidden><a href="#/linha" data-r="linha">Envios e pagamentos <em id="lnAlert" hidden></em></a><a href="#/fechar" data-r="fechar">Fechamento <em id="fcAlert" hidden></em></a><a href="#/faturas" data-r="faturas">Faturas Copel</a><a href="#/notas" data-r="notas">NFs e cobranças <em id="nfAlert" hidden></em></a><a href="#/relatorios" data-r="relatorios">Relatórios</a></div>
         <div class="sub-grupo" data-s="financeiro" hidden><a href="#/financeiro-p3" data-r="financeiro-p3">Empresa P3 <em id="fpAlert" hidden></em></a><a href="#/financeiro" data-r="financeiro">Usinas</a><a href="#/projecao" data-r="projecao">Projeção (cliente novo)</a></div>
         <div class="sub-grupo" data-s="energia" hidden><a href="#/energia" data-r="energia">Energia e créditos</a><a href="#/creditos" data-r="creditos">Créditos arrendados</a><a href="#/monitoramento" data-r="monitoramento">Monitoramento</a></div>
         <div class="sub-grupo" data-s="ajustes" hidden><a href="#/usinas" data-r="usinas">Usinas</a><a href="#/clientes" data-r="clientes">Clientes e UCs</a><a href="#/donos" data-r="donos">Donos</a><a href="#/auditoria" data-r="auditoria">Auditoria <em id="navAlert" hidden></em></a><a href="#/acessos" data-r="acessos">Acessos</a><a href="#/sistema" data-r="sistema">Base e backups</a></div>
       </nav>
+        <button type="button" class="abrir-busca" data-buscar aria-label="Buscar em tudo"><svg class="i" aria-hidden="true"><use href="#i-busca"/></svg><span>Buscar em tudo</span><kbd>Ctrl K</kbd></button>
+      </div>
       <main id="main" tabindex="-1"><div class="loading">Carregando a base…</div></main>
     </div>
     <nav class="abas-app" id="tabs" aria-label="Áreas">
-      <a href="#/" data-s="inicio"><span class="ic">◧</span>Início<em class="soma" hidden></em></a>
-      <a href="#/engenharia" data-s="obras"><span class="ic">⚒</span>Obras<em class="soma" hidden></em></a>
-      <a href="#/linha" data-s="usinas"><span class="ic">☀</span>Usinas<em class="soma" hidden></em></a>
-      <a href="#/financeiro-p3" data-s="financeiro"><span class="ic">$</span>Financeiro<em class="soma" hidden></em></a>
-      <button type="button" id="menuBtn" aria-label="Abrir as outras áreas"><span class="ic">☰</span>Mais<em class="soma" hidden></em></button>
+      <a href="#/" data-s="inicio"><svg class="i" aria-hidden="true"><use href="#i-painel"/></svg>Início<em class="soma" hidden></em></a>
+      <a href="#/engenharia" data-s="obras"><svg class="i" aria-hidden="true"><use href="#i-obras"/></svg>Obras<em class="soma" hidden></em></a>
+      <a href="#/linha" data-s="usinas"><svg class="i" aria-hidden="true"><use href="#i-usinas"/></svg>Usinas<em class="soma" hidden></em></a>
+      <a href="#/financeiro-p3" data-s="financeiro"><svg class="i" aria-hidden="true"><use href="#i-dinheiro"/></svg>Financeiro<em class="soma" hidden></em></a>
+      <button type="button" id="menuBtn" aria-label="Abrir as outras áreas"><svg class="i" aria-hidden="true"><use href="#i-mais"/></svg>Mais<em class="soma" hidden></em></button>
     </nav>
   </div>
   <div id="toasts" aria-live="polite"></div>
@@ -78,6 +81,7 @@
   <script src="app.js"></script>
   <script src="views-faturas.js"></script>
   <script src="painel.js"></script>
+  <script src="busca.js"></script>
   <script src="views-gestao.js"></script>
   <script src="views-fechamento.js"></script>
   <script src="views-cadastros.js"></script>
