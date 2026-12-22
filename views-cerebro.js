@@ -1,11 +1,19 @@
 // Cérebro: tudo o que passa nos grupos de trabalho do WhatsApp, num lugar só.
 // Resumo do dia e fichas vivas (montados pelo Claude a partir das conversas), busca em mensagens e áudios
 // transcritos, e a conversa de cada grupo com fotos, PDFs e áudios. Só leitura: nada daqui vai para o WhatsApp.
+// Endereços: #/cerebro/<aba> · #/cerebro/ficha/<id> · #/cerebro/grupo/<jid>[/<data e hora>] · #/cerebro/busca/<texto>.
+// Voltar, recarregar e mandar o link funcionam: a aba aberta está sempre no endereço.
 (function () {
   "use strict";
-  const { api, fmt, esc, $, $$, kpi, badge, toast, confirmar } = window.P3;
-  const ui = { aba: "agenda", busca: "", grupo: null, filtroGrupo: "", ficha: "" };
-  let dados = { grupos: [], fichas: [], resumos: [], tarefas: [], concluidas: {} };
+  const { api, fmt, esc, $, $$, kpi, badge, toast, confirmar, hoje: hojeISO, rota, lk, ver, go } = window.P3;
+  const ABAS = [["agenda", "Agenda"], ["hoje", "Resumo do dia"], ["fichas", "Fichas"], ["grupos", "Grupos"], ["busca", "Busca"]];
+  const ui = { aba: "agenda", busca: "", grupo: null, ate: "", filtroGrupo: "", ficha: "", fichaId: "" };
+  // semTarefas: a lista de tarefas não veio, então "atrasadas" não pode aparecer como zero.
+  let dados = { grupos: [], fichas: [], resumos: [], tarefas: [], concluidas: {}, semTarefas: false }, lidoEm = 0;
+  const conta = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const naTela = () => window.P3.state.route === "cerebro" && !!document.getElementById("cbAba");
+  const linkFicha = (id, nome) => lk(rota("cerebro", "ficha", id), nome, "Abrir a ficha");
+  const linkGrupo = (jid, nome, ate) => lk(rota("cerebro", "grupo", jid, ate), nome, ate ? "Abrir a conversa nesta data" : "Abrir a conversa");
   // Ficha concluída (obra entregue, assunto resolvido) sai das ativas e vai para "Concluídas", embaixo.
   const concluida = x => !!(dados.concluidas || {})[x.id];
   const ativas = () => dados.fichas.filter(x => !concluida(x));
@@ -36,7 +44,6 @@
     : `<p class="muted" style="margin:0">${vazio}</p>`;
 
   // Cruzamento: datas sempre contadas a partir de hoje (Brasília), nunca do texto escrito às 7h.
-  const hojeISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const dias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
   const ddmm = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
   function seloPeriodo(p) {
@@ -51,6 +58,7 @@
   function estadoTarefa(t) {
     if (!t) return null;
     if (t.status === "concluida") return { tom: "ok", txt: "feita", feita: true };
+    if (t.status === "entregue") return { tom: "info", txt: "entregue, aguardando aceite" };
     if (!t.prazo) return { tom: "", txt: "sem prazo" };
     const n = dias(t.prazo.slice(0, 10), hojeISO());
     if (n > 0) return { tom: "bad", txt: n === 1 ? "atrasada 1 dia" : `atrasada ${n} dias`, atraso: n };
@@ -63,9 +71,9 @@
     return `<ul class="cb-itens">${lst.map(i => {
       if (typeof i === "string") return `<li>${esc(i)}</li>`;
       const t = tarefaDe(i.tarefa_id), e = estadoTarefa(t);
-      const tag = e ? ` ${badge(e.txt, e.tom)}${t.responsavel ? ` <small>${esc(t.responsavel)}</small>` : ""}` : (i.tarefa_id ? ` <small>tarefa não encontrada</small>` : ` <small>sem tarefa</small>`);
+      const tag = e ? ` ${badge(e.txt, e.tom)}${t.responsavel ? ` <small>${esc(t.responsavel)}</small>` : ""}` : (i.tarefa_id ? ` <small>${dados.semTarefas ? "tarefa não lida agora" : "tarefa não encontrada"}</small>` : ` <small>sem tarefa</small>`);
       const tique = t ? `<input type="checkbox" class="cb-prazo-ok cb-pend-ok" data-tarefa-tique="${esc(t.id)}" ${e.feita ? "checked" : ""} aria-label="${e.feita ? "Reabrir" : "Marcar como feito"}: ${esc(i.texto || t.titulo)}" title="${e.feita ? "Feita. Desmarque para reabrir" : "Marcar como feito"}">` : "";
-      return `<li class="${e && e.feita ? "cb-feita" : ""}"${t ? ` title="Tarefa: ${esc(t.titulo)}"` : ""}>${tique}${esc(i.texto || "")}${tag}${i.nota ? `<br><small>${esc(i.nota)}</small>` : ""}</li>`;
+      return `<li class="${e && e.feita ? "cb-feita" : ""}"${t ? ` title="Tarefa: ${esc(t.titulo)}"` : ""}>${tique}${t ? ver.tarefa(t.id, i.texto || t.titulo) : esc(i.texto || "")}${tag}${i.nota ? `<br><small>${esc(i.nota)}</small>` : ""}</li>`;
     }).join("")}</ul>`;
   }
   const atrasadas = x => (x.pendencias || []).filter(i => { const e = estadoTarefa(tarefaDe(i && i.tarefa_id)); return e && e.atraso; }).length;
@@ -75,7 +83,7 @@
       ? (m.transcricao ? `<span class="cb-audio">🎤</span> ${marca(m.transcricao, q)}` : `<span class="muted">🎤 Áudio${m.transcricao === "" ? " (sem fala)" : " — transcrevendo…"}</span>`)
       : (m.texto ? marca(m.texto, q).replace(/\n/g, "<br>") : `<span class="muted">${TIPO[m.tipo] || esc(m.tipo || "")}</span>`);
     const anexo = m.midia ? ` <button type="button" class="btn ghost sm" data-midia="${esc(m.midia)}">${m.tipo === "audio" ? "Ouvir" : "Abrir"} ${esc((TIPO[m.tipo] || "arquivo").replace(/^\S+\s/, "").toLowerCase())}</button>` : "";
-    return `<div class="cb-msg ${m.autor === "eu" ? "eu" : ""}"><div class="cb-meta"><b>${esc(autor(m))}</b>${comGrupo ? ` · <a href="#" data-grupo="${esc(m.grupo_jid)}">${esc(m.grupo || "")}</a>` : ""} · ${esc(quando(m.enviado_em))}</div><div class="cb-txt">${corpo}${anexo}</div></div>`;
+    return `<div class="cb-msg ${m.autor === "eu" ? "eu" : ""}" data-em="${esc(m.enviado_em || "")}"><div class="cb-meta"><b>${esc(autor(m))}</b>${comGrupo ? ` · ${linkGrupo(m.grupo_jid, m.grupo || "grupo", m.enviado_em)}` : ""} · ${esc(quando(m.enviado_em))}</div><div class="cb-txt">${corpo}${anexo}</div></div>`;
   }
 
   // Estado das pontes (celular do Eduardo e do Rafael): o programa no PC avisa a cada 30 s.
@@ -106,14 +114,16 @@
     else if (!el) clearInterval(pontesTimer);
   }
 
+  // Tudo de uma vez, sem um esperar o outro.
   async function carregar() {
-    try { pontes = await api("cerebro/ponte") || []; } catch { pontes = []; }
-    const [grupos, fichas, resumos] = await Promise.all([api("cerebro/grupos"), api("cerebro/fichas"), api("cerebro/resumos")]);
-    let tarefas = [];
-    try { tarefas = await api("tarefas") || []; } catch { tarefas = []; }
-    let concluidas = {};
-    try { concluidas = await api("cerebro/concluidas") || {}; } catch { concluidas = {}; }
-    dados = { grupos: grupos || [], fichas: fichas || [], resumos: resumos || [], tarefas, concluidas };
+    let semTarefas = false;
+    const [pt, grupos, fichas, resumos, tarefas, concluidas] = await Promise.all([
+      api("cerebro/ponte").catch(() => pontes), api("cerebro/grupos"), api("cerebro/fichas"), api("cerebro/resumos"),
+      api("tarefas").catch(() => { semTarefas = true; return dados.tarefas; }), api("cerebro/concluidas").catch(() => dados.concluidas)
+    ]);
+    pontes = pt || [];
+    dados = { grupos: grupos || [], fichas: fichas || [], resumos: resumos || [], tarefas: tarefas || [], concluidas: concluidas || {}, semTarefas };
+    lidoEm = Date.now();
   }
 
   // As tarefas mudam fora desta tela (outro computador, tela Tarefas, o resumo das 7h). Reler a cada 60 s e ao
@@ -124,71 +134,117 @@
     if (!main || window.P3.state.route !== "cerebro" || document.hidden || !document.getElementById("cbAba")) return;
     if (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "checkbox") return;
     let novas; try { novas = await api("tarefas"); } catch { return; }
-    if (!novas || window.P3.state.route !== "cerebro" || assinatura(novas) === assinatura(dados.tarefas)) return;
-    dados.tarefas = novas;
-    if (ui.aba === "hoje" || ui.aba === "fichas") desenhar(main);
+    if (!novas || window.P3.state.route !== "cerebro" || (!dados.semTarefas && assinatura(novas) === assinatura(dados.tarefas))) return;
+    dados.tarefas = novas; dados.semTarefas = false;
+    if (ui.aba === "hoje" || ui.aba === "fichas") desenharAba();
   }
   let tarefasTimer = null;
   document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizarTarefas(); });
   window.addEventListener("focus", atualizarTarefas);
 
-  async function render(main) {
-    main.innerHTML = `<div class="loading">Abrindo o cérebro…</div>`;
-    try { await carregar(); } catch (e) { main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
-    if (window.P3.state.route !== "cerebro") return;
+  // Lê do endereço qual aba abrir.
+  function lerEndereco(params) {
+    const [a, b, c] = params || [];
+    Object.assign(ui, { aba: "agenda", grupo: null, ate: "", fichaId: "" });
+    if (a === "ficha" && b) Object.assign(ui, { aba: "fichas", fichaId: b });
+    else if (a === "grupo" && b) Object.assign(ui, { aba: "grupos", grupo: b, ate: c || "" });
+    else if (ABAS.some(([k]) => k === a)) { ui.aba = a; if (a === "busca" && b) ui.busca = b; }
+  }
+
+  // A moldura e a Agenda aparecem na hora; o resto entra quando a leitura chega. Trocar de aba não lê tudo de novo:
+  // mostra o que já tem e, se passou de um minuto, atualiza por trás.
+  async function render(main, params) {
+    const ainda = window.P3.vez();
+    lerEndereco(params);
+    const primeira = !lidoEm;
     desenhar(main);
+    // Link para uma ficha ou uma conversa: a página já desce até ela (o núcleo volta ao topo ao trocar de endereço, por isso o tempinho).
+    const descer = () => { if (ui.fichaId || ui.grupo) setTimeout(() => { const t = $(".tabs", main); if (ainda() && t) { t.style.scrollMarginTop = "70px"; t.scrollIntoView({ block: "start" }); } }, 80); };
+    if (!primeira) descer();
+    if (!primeira && Date.now() - lidoEm < 60000) return;
+    if (primeira) { await lerEDesenhar(main, ainda, true); descer(); }
+    else lerEDesenhar(main, ainda, false); // não segura a tela: o que já estava lido está à vista
+  }
+  async function lerEDesenhar(main, ainda, primeira) {
+    try { await carregar(); }
+    catch (e) {
+      if (!ainda()) return;
+      if (primeira && ui.aba !== "agenda") $("#cbAba", main).innerHTML = `<div class="note bad">${esc(e.message)}</div>`;
+      else toast(`Cérebro: não consegui atualizar (${e.message}).`, "bad");
+      return;
+    }
+    if (!ainda()) return;
+    desenharTopo();
+    // Conversa e busca já abertas não são redesenhadas por cima de quem está lendo.
+    const digitando = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "checkbox";
+    if (primeira ? ui.aba !== "agenda" : (ui.aba === "hoje" || ui.aba === "fichas") && !digitando) desenharAba();
+  }
+
+  function kpisTopo() {
+    if (!lidoEm) return ABAS.slice(1).map(([, l]) => kpi(l === "Busca" ? "Última mensagem" : l, "…", "lendo")).join("");
+    const ativos = dados.grupos.filter(g => g.n7 > 0), msgs7 = ativos.reduce((s, g) => s + Number(g.n7 || 0), 0);
+    const ultima = dados.grupos.find(g => g.ultima), fim = dados.fichas.length - ativas().length;
+    return kpi("Grupos de trabalho", String(dados.grupos.length), `${ativos.length} com conversa na semana`, "lead", rota("cerebro", "grupos"))
+      + kpi("Mensagens na semana", fmt.num(msgs7, 0), "últimos 7 dias", "", rota("cerebro", "grupos"))
+      + kpi("Fichas vivas", String(ativas().length), fim ? conta(fim, "concluída", "concluídas") : "usinas, obras e temas", "", rota("cerebro", "fichas"))
+      + kpi("Última mensagem", ultima ? esc(quando(ultima.ultima)) : "—", ultima ? esc(ultima.nome) : "ponte desligada?", "", ultima ? rota("cerebro", "grupo", ultima.jid) : "");
+  }
+  function desenharTopo() {
+    const a = document.getElementById("cbPonte"), k = document.getElementById("cbKpis");
+    if (a) a.innerHTML = lidoEm ? painelPonte() : "";
+    if (k) k.innerHTML = kpisTopo();
   }
 
   function desenhar(main) {
-    // A agenda viva (relógios e canal ao vivo) só roda com a aba Agenda na tela.
-    if (window.P3_AGENDA) window.P3_AGENDA.parar();
-    const ativos = dados.grupos.filter(g => g.n7 > 0);
-    const msgs7 = ativos.reduce((s, g) => s + Number(g.n7 || 0), 0);
-    const ultima = dados.grupos.find(g => g.ultima);
     main.innerHTML = `
       <div class="head"><div><p class="kicker">WhatsApp</p><h1>Cérebro</h1><p>Tudo o que passa nos grupos de trabalho: resumo do dia, fichas de cada usina e obra, busca em mensagens e áudios.</p></div></div>
-      <div id="cbPonte">${painelPonte()}</div>
+      <div id="cbPonte"></div>
       <form class="inline" id="cbBusca" style="margin-bottom:14px;align-items:flex-end">
-        <label class="f" style="flex:1 1 320px">Buscar em tudo (mensagens e áudios)<input name="q" value="${esc(ui.busca)}" placeholder="Ex.: garantia Chint, Duzinho, kWh Robert Koch" autocomplete="off"></label>
+        <label class="f" style="flex:1 1 320px">Buscar em tudo (mensagens e áudios)<input name="q" value="${esc(ui.busca)}" placeholder="Ex.: garantia do inversor, visita técnica, kWh" autocomplete="off"></label>
         <button class="btn primary" type="submit">Buscar</button>
       </form>
-      <div class="kpis">
-        ${kpi("Grupos de trabalho", String(dados.grupos.length), `${ativos.length} com conversa na semana`, "lead")}
-        ${kpi("Mensagens na semana", fmt.num(msgs7, 0), "últimos 7 dias")}
-        ${kpi("Fichas vivas", String(ativas().length), dados.fichas.length > ativas().length ? `${dados.fichas.length - ativas().length} concluída${dados.fichas.length - ativas().length > 1 ? "s" : ""}` : "usinas, obras e temas")}
-        ${kpi("Última mensagem", ultima ? esc(quando(ultima.ultima)) : "—", ultima ? esc(ultima.nome) : "ponte desligada?")}
-      </div>
-      <div class="tabs section">${[["agenda", "Agenda"], ["hoje", "Resumo do dia"], ["fichas", "Fichas"], ["grupos", "Grupos"], ["busca", "Busca"]].map(([k, l]) => `<button data-aba="${k}" class="${ui.aba === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div class="kpis" id="cbKpis"></div>
+      <div class="tabs section">${ABAS.map(([k, l]) => `<button data-aba="${k}" class="${ui.aba === k ? "on" : ""}">${l}</button>`).join("")}</div>
       <div id="cbAba"></div>`;
+    desenharTopo();
     clearInterval(pontesTimer); pontesTimer = setInterval(atualizarPonte, 15000);
     clearInterval(tarefasTimer); tarefasTimer = setInterval(atualizarTarefas, 60000);
-    $$(".tabs button", main).forEach(b => b.onclick = () => { ui.aba = b.dataset.aba; ui.grupo = null; desenhar(main); });
-    $("#cbBusca", main).onsubmit = e => { e.preventDefault(); ui.busca = e.target.q.value.trim(); ui.aba = "busca"; desenhar(main); };
-    const el = $("#cbAba", main);
-    ({ agenda: abaAgenda, hoje: abaHoje, fichas: abaFichas, grupos: abaGrupos, busca: abaBusca })[ui.aba](el, main);
-    ligar(main);
+    $$(".tabs button", main).forEach(b => b.onclick = () => go(rota("cerebro", b.dataset.aba, b.dataset.aba === "busca" ? ui.busca : "")));
+    $("#cbBusca", main).onsubmit = e => { e.preventDefault(); ui.busca = e.target.q.value.trim(); go(rota("cerebro", "busca", ui.busca)); };
+    desenharAba();
+  }
+  function desenharAba() {
+    const el = document.getElementById("cbAba"); if (!el) return;
+    // A agenda viva (relógios e canal ao vivo) só roda com a aba Agenda na tela.
+    if (window.P3_AGENDA) window.P3_AGENDA.parar();
+    if (!lidoEm && ui.aba !== "agenda") { el.innerHTML = `<div class="loading">Abrindo o cérebro…</div>`; return; }
+    ({ agenda: abaAgenda, hoje: abaHoje, fichas: abaFichas, grupos: abaGrupos, busca: abaBusca })[ui.aba](el);
+    if (ui.aba === "hoje" || ui.aba === "fichas") ligar(el);
   }
 
-  // Botões comuns: abrir mídia e ir para a conversa de um grupo.
+  // Botões comuns: tique de feito, abrir mídia e abrir a tarefa.
   function ligar(raiz) {
-    // Tique de "feito" (prazos e pendências das fichas): grava na hora, com a mesma regra da tela Tarefas.
-    // Marcar conclui; desmarcar uma já feita reabre.
+    // Marcar conclui; desmarcar uma já feita reabre. É a mesma função da tela Tarefas.
     $$("[data-tarefa-tique]", raiz).forEach(c => c.onchange = async () => {
       const t = tarefaDe(c.dataset.tarefaTique); if (!t) return;
-      const feito = c.checked, campos = { status: feito ? "concluida" : "aberta", concluida_em: feito ? hojeISO() : null };
+      const feito = c.checked;
       c.disabled = true;
-      try {
-        const r = await api(`tarefas/${encodeURIComponent(t.id)}`, { method: "PUT", body: campos });
-        Object.assign(t, r && r.id ? r : campos);
-        toast(feito ? "Tarefa concluída." : "Tarefa reaberta.", "ok");
-        desenhar(document.getElementById("main"));
-      } catch (e) { c.checked = !feito; c.disabled = false; toast(e.message, "bad"); }
+      try { Object.assign(t, await window.P3_TAREFAS.concluir(t.id, feito)); if (naTela()) desenharAba(); }
+      catch (e) { c.checked = !feito; c.disabled = false; toast(e.message, "bad"); }
     });
-    $$("[data-midia]", raiz).forEach(b => b.onclick = async () => {
+    $$("[data-midia]", raiz).forEach(b => b.onclick = async e => {
+      e.preventDefault();
       try { const r = await api(`cerebro/midia?caminho=${encodeURIComponent(b.dataset.midia)}`); window.open(r.url, "_blank", "noopener"); }
-      catch (e) { toast(e.message, "bad"); }
+      catch (err) { toast(err.message, "bad"); }
     });
-    $$("[data-grupo]", raiz).forEach(a => a.onclick = e => { e.preventDefault(); ui.aba = "grupos"; ui.grupo = a.dataset.grupo; desenhar(document.getElementById("main")); });
+    // A tarefa abre em janela por cima, sem sair do Cérebro; com Ctrl, o link abre a tela Tarefas em outra guia.
+    $$('a[href^="#/tarefas/"]', raiz).forEach(a => a.onclick = async e => {
+      if (e.ctrlKey || e.metaKey) return;
+      const t = tarefaDe(decodeURIComponent(a.getAttribute("href").slice(10))); if (!t) return;
+      e.preventDefault();
+      await window.P3_TAREFAS.abrir(t);
+      atualizarTarefas();
+    });
   }
 
   // Resumo do dia em painel: números do dia no topo, o texto em blocos curtos, prazos agrupados e alertas por ficha.
@@ -197,27 +253,28 @@
     if (!r) { el.innerHTML = `<div class="note">Ainda não há resumo. Todo dia às 7h o Claude lê o que entrou nos grupos, cria as tarefas e deixa o resumo aqui.</div>`; return; }
     const p = prazos(), alertas = alertasPorFicha();
     const nAlertas = alertas.reduce((s, a) => s + a.itens.length, 0);
-    const urg = r.urgentes || [];
+    const urg = r.urgentes || [], nt = dados.semTarefas;
+    const grupoDe = nome => { const g = dados.grupos.find(x => x.nome === nome || x.jid === nome); return g ? linkGrupo(g.jid, g.nome) : esc(nome); };
     el.innerHTML = `
+      ${nt ? `<div class="note warn" style="margin-bottom:12px">Não consegui ler as tarefas agora: os prazos ${dados.tarefas.length ? "são os da última leitura" : "não aparecem"}. Tento de novo sozinho em um minuto.</div>` : ""}
       <div class="cb-numeros">
-        ${numero("Atrasadas", p.atrasadas.length, "tarefas com prazo vencido", p.atrasadas.length ? "bad" : "ok", "cbPrazos")}
-        ${numero("Vencem hoje", p.hoje.length, fmt.data(hojeISO()), p.hoje.length ? "warn" : "", "cbPrazos")}
-        ${numero("Próximos 3 dias", p.breve.length, "prazos chegando", "", "cbPrazos")}
+        ${numero("Atrasadas", nt && !dados.tarefas.length ? "—" : p.atrasadas.length, "tarefas com prazo vencido", p.atrasadas.length ? "bad" : nt ? "" : "ok", "cbPrazos")}
+        ${numero("Vencem hoje", nt && !dados.tarefas.length ? "—" : p.hoje.length, fmt.data(hojeISO()), p.hoje.length ? "warn" : "", "cbPrazos")}
+        ${numero("Próximos 3 dias", nt && !dados.tarefas.length ? "—" : p.breve.length, "prazos chegando", "", "cbPrazos")}
         ${numero("Alertas", nAlertas, "do cruzamento entre fichas", nAlertas ? "warn" : "ok", "cbAlertas")}
       </div>
       <div class="cb-hoje">
         <div class="card"><div class="cb-card-top"><h2>Resumo de ${esc(fmt.data(r.dia))}</h2><span class="muted">conversas e áudios</span></div>${blocos(r.texto)}</div>
         <div class="stack">
-          <div class="card"><h2>Urgente</h2>${urg.length ? `<ol class="cb-urgentes">${urg.map(u => { const t = typeof u === "string" ? u : u.texto || ""; const g = typeof u === "string" ? "" : u.grupo || ""; return `<li><span>${esc(t)}</span>${g ? `<em>${esc(g)}</em>` : ""}</li>`; }).join("")}</ol>` : `<p class="muted" style="margin:0">Nada urgente.</p>`}</div>
+          <div class="card"><h2>Urgente</h2>${urg.length ? `<ol class="cb-urgentes">${urg.map(u => { const t = typeof u === "string" ? u : u.texto || ""; const g = typeof u === "string" ? "" : u.grupo || ""; return `<li><span>${esc(t)}</span>${g ? `<em>${grupoDe(g)}</em>` : ""}</li>`; }).join("")}</ol>` : `<p class="muted" style="margin:0">Nada urgente.</p>`}</div>
           <div class="card" id="cbPrazos"><h2>Prazos</h2>${listaPrazos(p)}</div>
         </div>
       </div>
       ${alertas.length ? `<div class="card section" id="cbAlertas"><div class="cb-card-top"><h2>Cruzamentos</h2><span class="muted">o que só aparece juntando as fichas</span></div>
         <div class="cb-alertas">${alertas.map(a => `<div class="cb-alerta-ficha">
-          <div class="cb-alerta-top"><a href="#" data-ficha-hoje="${esc(a.ficha.nome)}">${esc(a.ficha.nome)}</a>${a.selo}</div>
+          <div class="cb-alerta-top">${linkFicha(a.ficha.id, a.ficha.nome)}${a.selo}</div>
           ${a.itens.length ? `<ul>${a.itens.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}</div>`).join("")}</div></div>` : ""}
       ${dados.resumos.length > 1 ? `<div class="card section"><h2>Dias anteriores</h2>${dados.resumos.slice(1).map(x => `<details class="cb-dia"><summary>${esc(fmt.data(x.dia))}</summary>${blocos(x.texto)}</details>`).join("")}</div>` : ""}`;
-    $$("[data-ficha-hoje]", el).forEach(a => a.onclick = e => { e.preventDefault(); ui.aba = "fichas"; ui.ficha = a.dataset.fichaHoje; desenhar(document.getElementById("main")); });
     $$("[data-ir]", el).forEach(b => b.onclick = () => { const alvo = document.getElementById(b.dataset.ir); if (alvo) alvo.scrollIntoView({ behavior: "smooth", block: "start" }); });
   }
   const numero = (rotulo, n, sub, tom, alvo) => `<button type="button" class="cb-numero ${tom}" data-ir="${alvo}"><small>${esc(rotulo)}</small><b>${n}</b><span>${esc(sub)}</span></button>`;
@@ -227,9 +284,9 @@
     const h = hojeISO(), fichaDe = {};
     // A ficha dona do assunto (usina, obra, cliente) ganha da ficha de pessoa.
     [...dados.fichas].sort((a, b) => (a.tipo === "pessoa") - (b.tipo === "pessoa"))
-      .forEach(x => (x.pendencias || []).forEach(i => { if (i && i.tarefa_id && !fichaDe[i.tarefa_id]) fichaDe[i.tarefa_id] = x.nome; }));
+      .forEach(x => (x.pendencias || []).forEach(i => { if (i && i.tarefa_id && !fichaDe[i.tarefa_id]) fichaDe[i.tarefa_id] = x; }));
     const p = { atrasadas: [], hoje: [], breve: [] };
-    dados.tarefas.filter(t => t.status !== "concluida" && t.prazo).forEach(t => {
+    dados.tarefas.filter(t => t.status !== "concluida" && t.status !== "entregue" && t.prazo).forEach(t => {
       const n = dias(t.prazo.slice(0, 10), h), item = { t, n, ficha: fichaDe[t.id] };
       if (n > 0) p.atrasadas.push(item); else if (n === 0) p.hoje.push(item); else if (n >= -3) p.breve.push(item);
     });
@@ -237,7 +294,7 @@
     return p;
   }
   function listaPrazos(p) {
-    const linha = ({ t, n, ficha }) => `<li><input type="checkbox" class="cb-prazo-ok" data-tarefa-tique="${esc(t.id)}" aria-label="Marcar como feito: ${esc(t.titulo)}" title="Marcar como feito"><span class="cb-prazo-dia ${n > 0 ? "bad" : n === 0 ? "warn" : ""}">${n > 0 ? `${n} d` : n === 0 ? "hoje" : ddmm(t.prazo)}</span><span class="cb-prazo-txt">${esc(t.titulo)}${ficha ? `<small>${esc(ficha)}</small>` : ""}</span><em>${esc(t.responsavel || "")}</em></li>`;
+    const linha = ({ t, n, ficha }) => `<li><input type="checkbox" class="cb-prazo-ok" data-tarefa-tique="${esc(t.id)}" aria-label="Marcar como feito: ${esc(t.titulo)}" title="Marcar como feito"><span class="cb-prazo-dia ${n > 0 ? "bad" : n === 0 ? "warn" : ""}">${n > 0 ? `${n} d` : n === 0 ? "hoje" : ddmm(t.prazo)}</span><span class="cb-prazo-txt">${ver.tarefa(t.id, t.titulo)}${ficha ? `<small>${linkFicha(ficha.id, ficha.nome)}</small>` : ""}</span><em>${esc(t.responsavel || "")}</em></li>`;
     const grupo = (titulo, lst, max) => lst.length ? `<details class="cb-prazos" open><summary>${titulo} <span class="muted">(${lst.length})</span></summary><ul>${lst.slice(0, max || 99).map(linha).join("")}</ul>${max && lst.length > max ? `<details class="cb-mais"><summary>ver mais ${lst.length - max}</summary><ul>${lst.slice(max).map(linha).join("")}</ul></details>` : ""}</details>` : "";
     const html = grupo("Vencem hoje", p.hoje) + grupo("Próximos 3 dias", p.breve) + grupo("Atrasadas", p.atrasadas, 6);
     return html || `<p class="muted" style="margin:0">Nenhum prazo nos próximos dias.</p>`;
@@ -271,20 +328,22 @@
     const f = ui.ficha.toLowerCase();
     // Fichas que pedem atenção (alerta do cruzamento ou tarefa atrasada) vêm primeiro; as concluídas ficam numa seção embaixo.
     const peso = x => (x.alertas || []).length * 2 + atrasadas(x);
-    const filtradas = dados.fichas.filter(x => !f || `${x.nome} ${x.situacao || ""}`.toLowerCase().includes(f));
+    const uma = ui.fichaId ? dados.fichas.find(x => x.id === ui.fichaId) : null;
+    if (ui.fichaId && !uma) { el.innerHTML = `<div class="note warn">Esta ficha não existe mais. ${lk(rota("cerebro", "fichas"), "Ver todas as fichas")}</div>`; return; }
+    const filtradas = uma ? [uma] : dados.fichas.filter(x => !f || `${x.nome} ${x.situacao || ""}`.toLowerCase().includes(f));
     const lista = filtradas.filter(x => !concluida(x))
       .map((x, i) => [x, i]).sort((a, b) => peso(b[0]) - peso(a[0]) || a[1] - b[1]).map(a => a[0]);
     const feitas = filtradas.filter(concluida).sort((a, b) => String(dados.concluidas[b.id]).localeCompare(String(dados.concluidas[a.id])));
     const nomeFicha = id => (dados.fichas.find(z => z.id === id) || {}).nome;
     const cartao = x => {
-      const fim = concluida(x), min = fim || minimizadas.has(x.id);
+      const fim = concluida(x), min = !uma && (fim || minimizadas.has(x.id));
       const atr = fim ? 0 : atrasadas(x), lig = (x.ligacoes || []).filter(l => nomeFicha(l.id));
       const resumo = String(x.situacao || "").split(/(?<=\.)\s/)[0].slice(0, 160);
       return `
         <div class="card cb-ficha ${min ? "min" : ""} ${fim ? "feita" : ""}">
           <div class="cb-ficha-top">
-            <button type="button" class="cb-min" data-min="${esc(x.id)}" aria-expanded="${!min}" title="${min ? "Abrir a ficha" : "Minimizar a ficha"}">${min ? "▸" : "▾"}</button>
-            <h2>${esc(x.nome)}</h2>
+            ${uma ? "" : `<button type="button" class="cb-min" data-min="${esc(x.id)}" aria-expanded="${!min}" title="${min ? "Abrir a ficha" : "Minimizar a ficha"}">${min ? "▸" : "▾"}</button>`}
+            <h2>${uma ? esc(x.nome) : linkFicha(x.id, x.nome)}</h2>
             <span class="cb-selos">${fim ? badge(`✓ Concluída ${ddmm(String(dados.concluidas[x.id]).slice(0, 10))}`, "ok") : `${seloPeriodo(x.periodo)}${atr ? badge(`${atr} atrasada${atr > 1 ? "s" : ""}`, "bad") : ""}${(x.alertas || []).length ? badge(`⚠ ${x.alertas.length}`, "warn") : ""}`}${badge(tipos[x.tipo] || x.tipo, x.tipo === "obra" ? "info" : x.tipo === "usina" ? "ok" : "")}</span></div>
           <p class="cb-sit-curta">${esc(resumo || "Sem situação registrada.")}</p>
           <div class="cb-ficha-corpo">
@@ -292,30 +351,30 @@
           <p class="cb-sit">${esc(x.situacao || "Sem situação registrada.")}</p>
           ${(x.alertas || []).map(a => `<div class="note warn cb-alerta">${esc(typeof a === "string" ? a : a.texto || "")}</div>`).join("")}
           <details open><summary>Pendências (${(x.pendencias || []).length})</summary>${pendencias(x.pendencias)}</details>
-          ${lig.length ? `<details open><summary>Ligada a (${lig.length})</summary><ul class="cb-itens">${lig.map(l => `<li><a href="#" data-ficha="${esc(nomeFicha(l.id))}">${esc(nomeFicha(l.id))}</a>${l.motivo ? ` <small>· ${esc(l.motivo)}</small>` : ""}</li>`).join("")}</ul></details>` : ""}
+          ${lig.length ? `<details open><summary>Ligada a (${lig.length})</summary><ul class="cb-itens">${lig.map(l => `<li>${linkFicha(l.id, nomeFicha(l.id))}${l.motivo ? ` <small>· ${esc(l.motivo)}</small>` : ""}</li>`).join("")}</ul></details>` : ""}
           <details><summary>Decisões (${(x.decisoes || []).length})</summary>${itens(x.decisoes, "Nenhuma decisão registrada.")}</details>
           ${(x.valores || []).length ? `<details><summary>Valores combinados (${x.valores.length})</summary>${itens(x.valores, "")}</details>` : ""}
           ${(x.documentos || []).length ? `<details><summary>Documentos (${x.documentos.length})</summary><ul class="cb-itens">${x.documentos.map(d => `<li>${d.midia ? `<a href="#" data-midia="${esc(d.midia)}">${esc(d.nome || "arquivo")}</a>` : esc(d.nome || "")}${d.data ? ` <small class="muted">${esc(fmt.data(d.data))}</small>` : ""}</li>`).join("")}</ul></details>` : ""}
           ${(x.contatos || []).length ? `<details><summary>Contatos</summary>${itens(x.contatos.map(c => typeof c === "string" ? c : `${c.nome || ""}${c.papel ? " — " + c.papel : ""}${c.telefone ? " · " + c.telefone : ""}`), "")}</details>` : ""}
-          <p class="muted cb-rodape">${(x.grupos || []).map(g => { const gr = dados.grupos.find(z => z.jid === g || z.nome === g); return gr ? `<a href="#" data-grupo="${esc(gr.jid)}">${esc(gr.nome)}</a>` : esc(g); }).join(" · ")}${(x.grupos || []).length ? " · " : ""}atualizada ${esc(quando(x.atualizado_em))}</p>
+          ${x.usina_id || x.obra_id ? `<p class="cb-rodape">No cadastro: ${[x.usina_id && ver.usina(x.usina_id), x.obra_id && ver.obra(x.obra_id, "abrir a obra")].filter(Boolean).join(" · ")}</p>` : ""}
+          <p class="muted cb-rodape">${(x.grupos || []).map(g => { const gr = dados.grupos.find(z => z.jid === g || z.nome === g); return gr ? linkGrupo(gr.jid, gr.nome) : esc(g); }).join(" · ")}${(x.grupos || []).length ? " · " : ""}atualizada ${esc(quando(x.atualizado_em))}</p>
           </div>
           <div class="cb-ficha-acoes">${fim
             ? `<button type="button" class="btn ghost sm" data-reabrir="${esc(x.id)}">↺ Reabrir</button>`
             : `<button type="button" class="btn sm cb-concluir" data-concluir="${esc(x.id)}">✓ Concluir ficha</button>`}</div>
         </div>`;
     };
-    el.innerHTML = `
+    el.innerHTML = uma ? `<p style="margin:0 0 12px"><a class="btn ghost sm" href="${esc(rota("cerebro", "fichas"))}">‹ Todas as fichas</a></p><div class="cb-fichas" style="grid-template-columns:minmax(0,1fr)">${cartao(uma)}</div>` : `
       <form class="inline" id="cbFiltroFicha" style="margin-bottom:12px;align-items:flex-end"><label class="f" style="flex:1 1 260px">Filtrar fichas<input name="f" value="${esc(ui.ficha)}" placeholder="Nome da usina, obra, cliente…" autocomplete="off"></label>${ui.ficha ? `<button type="button" class="btn ghost sm" id="cbLimpaFicha">Ver todas</button>` : ""}
         ${lista.length ? `<button type="button" class="btn ghost sm" id="cbMinTodas">${lista.every(x => minimizadas.has(x.id)) ? "▾ Abrir todas" : "▸ Minimizar todas"}</button>` : ""}</form>
       ${lista.length ? `<div class="cb-fichas">${lista.map(cartao).join("")}</div>` : `<div class="note">${dados.fichas.length ? (feitas.length ? "Nenhuma ficha ativa com esse nome." : "Nenhuma ficha com esse nome.") : "As fichas vivas aparecem aqui conforme o Claude lê as conversas."}</div>`}
       ${feitas.length ? `<details class="cb-concluidas section" ${ui.ficha || ui.verConcluidas ? "open" : ""}><summary>✓ Concluídas <span class="badge ok">${feitas.length}</span> <small>obras entregues e assuntos resolvidos</small></summary>
         <div class="cb-fichas">${feitas.map(cartao).join("")}</div></details>` : ""}`;
     const redesenhar = () => { abaFichas(el); ligar(el); };
-    $$("[data-ficha]", el).forEach(a => a.onclick = e => { e.preventDefault(); ui.ficha = a.dataset.ficha; redesenhar(); window.scrollTo({ top: el.offsetTop - 80, behavior: "smooth" }); });
     // Minimizar: nas ativas fica guardado no aparelho; nas concluídas só abre para olhar.
     $$("[data-min]", el).forEach(b => b.onclick = () => {
       const id = b.dataset.min, c = b.closest(".cb-ficha");
-      if (c.classList.contains("feita")) { c.classList.toggle("min"); b.textContent = c.classList.contains("min") ? "▸" : "▾"; return; }
+      if (uma || c.classList.contains("feita")) { c.classList.toggle("min"); b.textContent = c.classList.contains("min") ? "▸" : "▾"; return; }
       minimizadas.has(id) ? minimizadas.delete(id) : minimizadas.add(id); guardarMin(); redesenhar();
     });
     const todas = $("#cbMinTodas", el);
@@ -325,63 +384,74 @@
     const marcar = async (id, sim) => {
       const x = dados.fichas.find(z => z.id === id) || { nome: id };
       if (sim && !await confirmar("Concluir ficha", `Marcar <b>${esc(x.nome)}</b> como concluída? Ela sai das fichas ativas e do Resumo do dia e fica guardada em Concluídas, lá embaixo. Dá para reabrir quando quiser.`, "Concluir")) return;
-      try { dados.concluidas = await api("cerebro/concluidas", { method: "PUT", body: { id, nome: x.nome, concluida: sim } }) || {}; toast(sim ? "Ficha concluída. Está em Concluídas, lá embaixo." : "Ficha reaberta.", "ok"); const y = window.scrollY; desenhar(document.getElementById("main")); window.scrollTo(0, y); }
+      try { dados.concluidas = await api("cerebro/concluidas", { method: "PUT", body: { id, nome: x.nome, concluida: sim } }) || {}; toast(sim ? "Ficha concluída. Está em Concluídas, lá embaixo." : "Ficha reaberta.", "ok"); if (!naTela()) return; const y = window.scrollY; desenharTopo(); if (ui.aba === "fichas") desenharAba(); window.scrollTo(0, y); }
       catch (e) { toast(e.message, "bad"); }
     };
     $$("[data-concluir]", el).forEach(b => b.onclick = () => marcar(b.dataset.concluir, true));
     $$("[data-reabrir]", el).forEach(b => b.onclick = () => marcar(b.dataset.reabrir, false));
     const limpa = $("#cbLimpaFicha", el);
     if (limpa) limpa.onclick = () => { ui.ficha = ""; redesenhar(); };
-    const fm = $("#cbFiltroFicha", el);
+    const fm = $("#cbFiltroFicha", el); if (!fm) return;
     fm.f.oninput = () => { ui.ficha = fm.f.value; const pos = fm.f.selectionStart; redesenhar(); const i = $("#cbFiltroFicha", el).f; i.focus(); i.setSelectionRange(pos, pos); };
     fm.onsubmit = e => e.preventDefault();
   }
 
-  // Agenda viva: a tela fica em views-agenda.js; daqui ela só abre a conversa de um grupo ou uma ficha.
+  // Agenda viva: a tela fica em views-agenda.js.
   function abaAgenda(el) {
     if (!window.P3_AGENDA) { el.innerHTML = `<div class="note">A agenda ainda não está pronta neste aparelho. Recarregue a página.</div>`; return; }
-    const ir = (aba, campos) => { Object.assign(ui, { aba, grupo: null }, campos); desenhar(document.getElementById("main")); window.scrollTo({ top: 0, behavior: "smooth" }); };
-    window.P3_AGENDA.render(el, { abrirGrupo: jid => ir("grupos", { grupo: jid }), abrirFicha: nome => ir("fichas", { ficha: nome || "" }) });
+    window.P3_AGENDA.render(el).catch(e => toast(e.message, "bad"));
   }
 
   async function abaGrupos(el) {
-    if (ui.grupo) return conversa(el, ui.grupo);
+    if (ui.grupo) return conversa(el, ui.grupo, ui.ate);
     const f = ui.filtroGrupo.toLowerCase();
     const lista = dados.grupos.filter(g => !f || (g.nome || "").toLowerCase().includes(f));
     el.innerHTML = `
-      <form class="inline" id="cbFiltroGrupo" style="margin-bottom:12px"><label class="f" style="flex:1 1 260px">Filtrar grupos<input name="f" value="${esc(ui.filtroGrupo)}" placeholder="Ex.: Prisma, EV, Own the Sun" autocomplete="off"></label></form>
+      <form class="inline" id="cbFiltroGrupo" style="margin-bottom:12px"><label class="f" style="flex:1 1 260px">Filtrar grupos<input name="f" value="${esc(ui.filtroGrupo)}" placeholder="Ex.: nome do cliente, da usina ou da obra" autocomplete="off"></label></form>
       <div class="table-wrap"><table><thead><tr><th>Grupo</th><th class="n">Últimos 7 dias</th><th class="n">Total</th><th>Última mensagem</th></tr></thead><tbody>
-        ${lista.slice(0, 400).map(g => `<tr class="clickable" data-g="${esc(g.jid)}"><td>${esc(g.nome || g.jid)}</td><td class="n">${g.n7 ? `<b>${g.n7}</b>` : "—"}</td><td class="n">${fmt.num(g.total || 0, 0)}</td><td>${esc(quando(g.ultima))}</td></tr>`).join("")}
+        ${lista.slice(0, 400).map(g => `<tr class="clickable" data-go="${esc(rota("cerebro", "grupo", g.jid))}"><td>${esc(g.nome || g.jid)}</td><td class="n">${g.n7 ? `<b>${g.n7}</b>` : "—"}</td><td class="n">${fmt.num(g.total || 0, 0)}</td><td>${esc(quando(g.ultima))}</td></tr>`).join("")}
       </tbody></table></div>`;
     const fm = $("#cbFiltroGrupo", el);
     fm.f.oninput = () => { ui.filtroGrupo = fm.f.value; const pos = fm.f.selectionStart; abaGrupos(el); const i = $("#cbFiltroGrupo", el).f; i.focus(); i.setSelectionRange(pos, pos); };
     fm.onsubmit = e => e.preventDefault();
-    $$("tr[data-g]", el).forEach(tr => tr.onclick = () => { ui.grupo = tr.dataset.g; abaGrupos(el); });
   }
 
-  async function conversa(el, jid) {
-    const g = dados.grupos.find(x => x.jid === jid) || { nome: jid };
+  // Com "ate" (data e hora de uma mensagem achada na busca), abre a conversa em volta dela: até 6 horas depois; se o
+  // grupo falou tanto que a mensagem ficou de fora, vai só até ela.
+  async function conversa(el, jid, ate) {
+    const g = dados.grupos.find(x => x.jid === jid) || { nome: jid }, ainda = window.P3.vez();
     el.innerHTML = `<div class="loading">Abrindo a conversa…</div>`;
+    const alvo = ate ? Date.parse(ate) : NaN, ehAlvo = m => Date.parse(m.enviado_em) === alvo;
+    const ler = quandoIso => api(`cerebro/conversa?jid=${encodeURIComponent(jid)}${quandoIso ? `&ate=${encodeURIComponent(quandoIso)}` : ""}`);
     let msgs;
-    try { msgs = await api(`cerebro/conversa?jid=${encodeURIComponent(jid)}`); } catch (e) { el.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
+    try {
+      msgs = await ler(alvo ? new Date(alvo + 6 * 3600000).toISOString() : "");
+      if (alvo && !msgs.some(ehAlvo)) msgs = await ler(ate);
+    } catch (e) { if (ainda()) el.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
+    if (!ainda()) return;
     const ficha = dados.fichas.find(x => (x.grupos || []).some(z => z === jid || z === g.nome));
+    const cadastro = [g.usina_id && ver.usina(g.usina_id), g.obra_id && ver.obra(g.obra_id, "abrir a obra")].filter(Boolean);
     el.innerHTML = `
-      <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap"><button type="button" class="btn ghost sm" id="cbVoltar">‹ Grupos</button><h2 style="margin:0">${esc(g.nome)}</h2>${ficha ? `<span class="muted">· ficha: ${esc(ficha.nome)}</span>` : ""}</div>
-      ${ficha ? `<div class="note" style="margin-bottom:12px"><b>Situação:</b> ${esc(ficha.situacao || "—")}</div>` : ""}
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap"><a class="btn ghost sm" href="${esc(rota("cerebro", "grupos"))}">‹ Grupos</a><h2 style="margin:0">${esc(g.nome)}</h2>${ficha ? `<span class="muted">· ficha: ${linkFicha(ficha.id, ficha.nome)}</span>` : ""}${cadastro.length ? `<span class="muted">· ${cadastro.join(" · ")}</span>` : ""}</div>
+      ${alvo ? `<div class="note info" style="margin-bottom:12px">Conversa em volta de ${esc(quando(ate))}. ${linkGrupo(jid, "Ver as mais recentes")}</div>` : ""}
+      ${ficha && !alvo ? `<div class="note" style="margin-bottom:12px"><b>Situação:</b> ${esc(ficha.situacao || "—")}</div>` : ""}
       <div class="card cb-conversa">${msgs.length ? msgs.map(m => mensagem(m)).join("") : `<p class="muted">Nenhuma mensagem ainda.</p>`}</div>
-      <p class="muted" style="font-size:11.5px">Mostrando as últimas ${msgs.length} mensagens.</p>`;
-    $("#cbVoltar", el).onclick = () => { ui.grupo = null; abaGrupos(el); };
+      <p class="muted" style="font-size:11.5px">Mostrando ${conta(msgs.length, "mensagem", "mensagens")}${alvo ? "" : ", as mais recentes"}.</p>`;
     ligar(el);
-    const c = $(".cb-conversa", el); c.scrollTop = c.scrollHeight;
+    const c = $(".cb-conversa", el), achada = alvo ? $$(".cb-msg", c).find(x => Date.parse(x.dataset.em) === alvo) : null;
+    if (achada) { achada.style.outline = "2px solid var(--brand-2)"; achada.style.outlineOffset = "2px"; c.scrollTop = achada.offsetTop - c.offsetTop - c.clientHeight / 3; }
+    else c.scrollTop = c.scrollHeight;
   }
 
   async function abaBusca(el) {
     if (!ui.busca) { el.innerHTML = `<div class="note">Escreva acima o que procura: nome de cliente, usina, equipamento, valor… A busca olha as mensagens e o texto dos áudios.</div>`; return; }
+    const ainda = window.P3.vez();
     el.innerHTML = `<div class="loading">Buscando…</div>`;
     let r;
-    try { r = await api(`cerebro/buscar?q=${encodeURIComponent(ui.busca)}`); } catch (e) { el.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
+    try { r = await api(`cerebro/buscar?q=${encodeURIComponent(ui.busca)}`); } catch (e) { if (ainda()) el.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
+    if (!ainda()) return;
     el.innerHTML = r.length
-      ? `<p class="muted">${r.length} resultado(s) para "${esc(ui.busca)}" — os que têm todas as palavras vêm primeiro.</p><div class="card cb-conversa cb-busca">${r.map(m => mensagem(m, ui.busca, true)).join("")}</div>`
+      ? `<p class="muted">${conta(r.length, "resultado", "resultados")} para "${esc(ui.busca)}". Os que têm todas as palavras vêm primeiro; toque no nome do grupo para abrir a conversa naquela data.</p><div class="card cb-conversa cb-busca">${r.map(m => mensagem(m, ui.busca, true)).join("")}</div>`
       : `<div class="note">Nada encontrado para "${esc(ui.busca)}".</div>`;
     ligar(el);
   }

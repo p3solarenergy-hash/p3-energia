@@ -16,13 +16,16 @@ test("mesesAbertos vai de out/26 até o mês anterior ao de hoje", () => {
   assert.deepEqual(L.mesesAbertos("2026-10-20"), []);
 });
 
-test("só os 4 passos da tela e só cards de cobrança", () => {
+test("os 4 passos da cobrança e o relatório de cada dono uma vez só", () => {
   const r = L.montarLinha(base(), extra(), HOJE);
   assert.ok(r.itens.length);
   for (const i of r.itens) {
-    assert.ok(["envio_cliente", "emissao", "cliente_pagou", "repasse"].includes(i.passo), i.passo);
-    assert.ok(!i.chave.startsWith("us:"), i.chave);
+    assert.ok(["envio_cliente", "emissao", "cliente_pagou", "repasse", "envio_dono"].includes(i.passo), i.passo);
+    if (i.chave.startsWith("us:")) assert.equal(i.passo, "envio_dono");
   }
+  const donos = r.itens.filter(i => i.passo === "envio_dono" && i.referencia === "2026-11").map(i => i.chave);
+  // O dono das duas usinas do boleto recebe o texto no repasse: a terceira usina dele não repete o pedido.
+  assert.deepEqual(donos, ["cli:c_tv|u_miro"]);
 });
 
 test("o rótulo traz o período", () => {
@@ -40,6 +43,7 @@ test("mês com todos os itens feitos some da linha", () => {
   // tudo feito em out/26: relatório, NFs, pagou e repasse
   const envios = [], marcas = [], notas = [];
   const cards = require("../fechamento-cards.js").montarCards(db, "2026-10", { regras: regs, notas: [], envios: [], marcas: [], hoje: HOJE });
+  for (const c of cards.filter(x => x.tipo === "acompanhamento")) for (const d of c.dono_ids) envios.push({ tipo: "dono", dono_id: d, referencia: "2026-10" });
   for (const c of cards.filter(x => x.tipo === "cobranca")) {
     if (c.cliente_id) envios.push({ tipo: "cliente", cliente_id: c.cliente_id, referencia: "2026-10" });
     for (const d of c.dono_ids) envios.push({ tipo: "dono", dono_id: d, referencia: "2026-10" });
@@ -133,7 +137,7 @@ test("repasse pago na nota traz a data de repasse_em", () => {
   assert.equal(i.prova.quando, "2026-11-20");
 });
 
-test("avisos de NF/boleto entram como prova na emissão do mês da emissão (referência + 1, fuso de Brasília)", () => {
+test("avisos de NF/boleto entram como prova no mês da emissão (referência + atraso do cliente, fuso de Brasília)", () => {
   const vistos = [
     { id: "a", tipo: "nf", cliente_id: "c_prisma", referencia: null, situacao: "novo", em: "2026-11-06T12:00:00Z" },
     { id: "b", tipo: "boleto", cliente_id: "c_prisma", referencia: null, situacao: "novo", em: "2026-11-07T12:00:00Z" },
@@ -146,8 +150,9 @@ test("avisos de NF/boleto entram como prova na emissão do mês da emissão (ref
     { id: "i", tipo: "nf", cliente_id: "c_prisma", referencia: null, situacao: "novo", em: "data ruim" }
   ];
   const r = L.montarLinha(base(), extra({ vistos }), HOJE);
-  assert.deepEqual(achar(r, "emissao", "2026-10", PRISMA).vistos.map(v => v.id), ["a", "b", "e"]);
-  assert.deepEqual(achar(r, "emissao", "2026-11", PRISMA).vistos.map(v => v.id), ["f"]);
+  // Este cliente é cobrado 2 meses depois: a nota mandada em dez é a do mês de out.
+  assert.deepEqual(achar(r, "emissao", "2026-10", PRISMA).vistos.map(v => v.id), ["f"]);
+  assert.deepEqual(achar(r, "emissao", "2026-11", PRISMA).vistos, []);
   assert.deepEqual(achar(r, "emissao", "2026-10", NORTON).vistos.map(v => v.id), ["d"]);
   assert.deepEqual(achar(r, "cliente_pagou", "2026-10", PRISMA).vistos, []);
   assert.deepEqual(achar(r, "repasse", "2026-10", PRISMA).vistos, []);

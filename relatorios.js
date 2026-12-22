@@ -12,10 +12,14 @@ const { conferir } = window.P3_CONFERENCIA;
 
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const brl = v => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+// Preço por kWh: mostra todas as casas do acordo (R$ 0,565), sem arredondar para centavos.
+const brlKwh = v => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const kwh = v => `${Math.round(Number(v) || 0).toLocaleString("pt-BR")} kWh`;
 const pct = v => `${((Number(v) || 0) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const pctN = v => `${(Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const dataBR = iso => iso ? iso.slice(0, 10).split("-").reverse().join("/") : "—";
+const hojeDe = db => (db.hoje || new Date(Date.now() - 3 * 3600 * 1000).toISOString()).slice(0, 10); // dia em Brasília
+const cor = v => (Number(v) || 0) < 0 ? "neg" : "pos";
 const agora = () => new Date().toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const periodo = (de, ate) => de === ate ? motor.monthLong(de) : `${motor.monthLong(de)} a ${motor.monthLong(ate)}`;
 // A Copel imprime o nº longo com 15 dígitos (zeros à esquerda); a base guarda sem os zeros.
@@ -159,7 +163,7 @@ function secaoCarregador(db, meses, rotulo, temGer) {
   const tot = Object.fromEntries(PARTES.map(k => [k, car[k] + posto[k]]));
   const n0 = v => Math.round(Number(v) || 0).toLocaleString("pt-BR");
   const rkwh = x => x.consumo > 0 ? (x.custo / x.consumo).toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 3, maximumFractionDigits: 3 }) : "—";
-  const linha = (nome, x, extra) => `<tr${extra ? ` style="${extra}"` : ""}><td><b>${esc(nome)}</b></td><td class="n">${n0(x.consumo)}</td><td class="n">${pct(tot.consumo ? x.consumo / tot.consumo : 0)}</td><td class="n neg">${brl(x.sem)}</td><td class="n">${brl(x.custo)}</td><td class="n pos"><b>${brl(x.eco)}</b></td><td class="n">${rkwh(x)}</td></tr>`;
+  const linha = (nome, x, extra) => `<tr${extra ? ` style="${extra}"` : ""}><td><b>${esc(nome)}</b></td><td class="n">${n0(x.consumo)}</td><td class="n">${pct(tot.consumo ? x.consumo / tot.consumo : 0)}</td><td class="n neg">${brl(x.sem)}</td><td class="n">${brl(x.custo)}</td><td class="n ${cor(x.eco)}"><b>${brl(x.eco)}</b></td><td class="n">${rkwh(x)}</td></tr>`;
   const porMes = meses.length > 1 ? meses.filter(m => C.tem(m.ucs)).map(m => ({ m, ...C.divide(m.ucs) })) : [];
   const lt = C.leituras(ucs);
   return `<div class="section"><h2>Posto × carregador Uby <small>${esc(rotulo)}</small></h2>
@@ -172,7 +176,7 @@ function secaoCarregador(db, meses, rotulo, temGer) {
 <tbody>${linha("Posto", posto)}${linha("Carregador Uby", car)}</tbody>
 <tfoot>${linha("Total da conta", tot)}</tfoot></table>
 ${porMes.length ? `<table class="cli" style="margin-top:8px"><thead><tr><th>Mês</th><th class="n">Carregador kWh</th><th class="n">Posto kWh</th><th class="n">Custo carregador</th><th class="n">Custo posto</th><th class="n">Economia posto</th></tr></thead>
-<tbody>${porMes.map(x => `<tr><td><b>${esc(motor.monthLabel(x.m.competencia))}</b></td><td class="n">${n0(x.car.consumo)}</td><td class="n">${n0(x.posto.consumo)}</td><td class="n">${brl(x.car.custo)}</td><td class="n">${brl(x.posto.custo)}</td><td class="n pos">${brl(x.posto.eco)}</td></tr>`).join("")}</tbody></table>` : ""}
+<tbody>${porMes.map(x => `<tr><td><b>${esc(motor.monthLabel(x.m.competencia))}</b></td><td class="n">${n0(x.car.consumo)}</td><td class="n">${n0(x.posto.consumo)}</td><td class="n">${brl(x.car.custo)}</td><td class="n">${brl(x.posto.custo)}</td><td class="n ${cor(x.posto.eco)}">${brl(x.posto.eco)}</td></tr>`).join("")}</tbody></table>` : ""}
 <p class="nota" style="margin-top:6px"><b>Como separamos.</b> O posto e o carregador usam o mesmo medidor da Copel. O consumo do carregador é a energia das recargas registradas na plataforma da Uby${lt.length ? ` no período de leitura da fatura (${esc(lt.join("; "))})` : " no período de leitura da fatura"}; o resto é do posto. Cada parte paga a sua fração do consumo em todos os valores (Copel, créditos da usina, arrendamento${temGer ? " e UC geradora" : ""}).</p></div>`;
 }
 
@@ -209,7 +213,7 @@ function cliente(db, q) {
   const temGer = T("ger") > 0 || A("ger") > 0;
   // Comparação com o mês anterior (só quando o período é um mês).
   const iUlt = hist.findIndex(m => m.competencia === q.ate);
-  const ant = q.de === q.ate && iUlt > 0 ? hist[iUlt - 1] : null;
+  const ant = q.de === q.ate && iUlt > 0 && hist[iUlt - 1].competencia === motor.addMonths(q.ate, -1) ? hist[iUlt - 1] : null;
   const varAnt = ant && ant.eco ? (T("eco") - ant.eco) / Math.abs(ant.eco) : null;
 
   const porUc = new Map();
@@ -223,7 +227,7 @@ function cliente(db, q) {
   const ecoCls = v => v >= 0 ? "pill" : "pill neg";
   const cabec = `<th>Mês</th><th class="n">Consumo kWh</th><th class="n">Créditos kWh</th><th class="n">Copel sem usina</th><th class="n">Copel com créditos</th><th class="n">Arrendamento</th>${temGer ? `<th class="n">UC geradora</th>` : ""}<th class="n">Custo total</th><th class="n">Economia</th><th class="n">%</th>`;
   const n0 = v => Math.round(Number(v) || 0).toLocaleString("pt-BR");
-  const celulas = m => `<td class="n">${n0(m.consumo)}</td><td class="n">${n0(m.compensado)}</td><td class="n neg">${brl(m.sem)}</td><td class="n">${brl(m.com)}</td><td class="n">${brl(m.arr)}</td>${temGer ? `<td class="n">${brl(m.ger)}</td>` : ""}<td class="n">${brl(m.custo)}</td><td class="n pos"><b>${brl(m.eco)}</b></td><td class="n"><span class="${ecoCls(m.eco)}">${pct(m.sem ? m.eco / m.sem : 0)}</span></td>`;
+  const celulas = m => `<td class="n">${n0(m.consumo)}</td><td class="n">${n0(m.compensado)}</td><td class="n neg">${brl(m.sem)}</td><td class="n">${brl(m.com)}</td><td class="n">${brl(m.arr)}</td>${temGer ? `<td class="n">${brl(m.ger)}</td>` : ""}<td class="n">${brl(m.custo)}</td><td class="n ${cor(m.eco)}"><b>${brl(m.eco)}</b></td><td class="n"><span class="${ecoCls(m.eco)}">${pct(m.sem ? m.eco / m.sem : 0)}</span></td>`;
 
   const corpo = `
 ${meses.some(m => m.parcial) ? `<div class="box" style="border-left-color:#b4372f;margin:0 0 12px"><h3>Atenção: período com mês parcial</h3><p>Em ${meses.filter(m => m.parcial).map(m => esc(motor.monthLabel(m.competencia))).join(", ")} ainda faltam faturas de outras UCs ligadas à mesma usina. O arrendamento do mês foi todo para as UCs já lançadas; ele será redistribuído quando as demais faturas entrarem. Confira antes de enviar ao cliente.</p></div>` : ""}
@@ -257,8 +261,8 @@ ${doAno.length > 1 ? `<div class="section"><h2>Evolução da conta <small>Copel 
 <h2>Indicadores gerais</h2>
 <div class="ind">
   <div class="c"><h4>${esc(cli.nome)}</h4><dl>${cli.documento ? `<dt>CPF/CNPJ</dt><dd>${esc(cli.documento)}</dd>` : ""}<dt>Unidades beneficiárias</dt><dd>${ucsCli.length}</dd><dt>Usina(s)</dt><dd>${esc(usinasCli.map(u => u.nome).join(", ") || "—")}</dd><dt>Cliente desde</dt><dd>${hist.length ? esc(motor.monthLabel(hist[0].competencia)) : "—"}</dd></dl></div>
-  <div class="c"><h4>Resultado · ${esc(curto)}</h4><dl><dt>kWh consumido</dt><dd>${kwh(T("consumo"))}</dd><dt>kWh em créditos</dt><dd>${kwh(T("compensado"))}</dd><dt>Economia</dt><dd class="pos">${brl(T("eco"))} (${pct(ecoPct)})</dd><dt>Acumulado ${ano}</dt><dd class="pos">${brl(A("eco"))}</dd><dt>Desde o início</dt><dd class="pos">${brl(desdeInicio)}</dd></dl></div>
-  <div class="c"><h4>Composição do custo</h4><dl><dt>Copel com créditos</dt><dd>${brl(T("com"))}</dd><dt>Arrendamento</dt><dd>${brl(T("arr"))}</dd>${temGer ? `<dt>UC geradora</dt><dd>${brl(T("ger"))}</dd>` : ""}<dt>Custo total</dt><dd>${brl(T("custo"))}</dd><dt>Redução da conta</dt><dd class="pos">− ${brl(T("eco"))}</dd></dl></div>
+  <div class="c"><h4>Resultado · ${esc(curto)}</h4><dl><dt>kWh consumido</dt><dd>${kwh(T("consumo"))}</dd><dt>kWh em créditos</dt><dd>${kwh(T("compensado"))}</dd><dt>Economia</dt><dd class="${cor(T("eco"))}">${brl(T("eco"))} (${pct(ecoPct)})</dd><dt>Acumulado ${ano}</dt><dd class="${cor(A("eco"))}">${brl(A("eco"))}</dd><dt>Desde o início</dt><dd class="${cor(desdeInicio)}">${brl(desdeInicio)}</dd></dl></div>
+  <div class="c"><h4>Composição do custo</h4><dl><dt>Copel com créditos</dt><dd>${brl(T("com"))}</dd><dt>Arrendamento</dt><dd>${brl(T("arr"))}</dd>${temGer ? `<dt>UC geradora</dt><dd>${brl(T("ger"))}</dd>` : ""}<dt>Custo total</dt><dd>${brl(T("custo"))}</dd>${T("eco") < 0 ? `<dt>Aumento da conta</dt><dd class="neg">+ ${brl(-T("eco"))}</dd>` : `<dt>Redução da conta</dt><dd class="pos">− ${brl(T("eco"))}</dd>`}</dl></div>
 </div>
 <p class="nota"><b>Como calculamos.</b> Copel sem usina = total da fatura + valor dos créditos da usina que a própria Copel abateu (linhas "Energia injetada"). Custo total = fatura da Copel + arrendamento${temGer ? " + parte da fatura da UC geradora" : ""}; o arrendamento é dividido entre as contas pelos kWh que cada uma recebeu. Economia = Copel sem usina − custo total. Tudo sai das faturas originais da Copel, arquivadas pela P3.</p>`;
   return shell("Relatório de economia", `${cli.nome} · ${rotulo}`, corpo, `${meses.length} mês(es) · ${sum(meses, m => m.nFat)} fatura(s)`);
@@ -357,7 +361,7 @@ function consolidado(db, q) {
   const ix = p.ix;
   const M = p.meses;
   const T = k => sum(M, m => m.totais[k]);
-  const conf = conferir(db);
+  const conf = conferir(db, hojeDe(db));
   const porUsina = [...ix.usinas.values()].map(us => {
     const rs = M.flatMap(m => m.usinas).filter(r => r.usina_id === us.id);
     return { us, arr: sum(rs, r => r.arrendamento), gest: sum(rs, r => r.gestao), liq: sum(rs, r => r.liquidoDono), kwh: sum(rs, r => r.kwhCompensado), cred: sum(rs, r => r.creditosClientes), n: rs.length };
@@ -384,7 +388,7 @@ function consolidado(db, q) {
 <tbody>${porUsina.map(r => `<tr><td><b>${esc(r.us.nome)}</b></td><td>${esc((ix.donos.get(r.us.dono_id) || {}).nome || "—")}</td><td class="n">${brl(r.arr)}</td><td class="n">${brl(r.gest)}</td><td class="n">${brl(r.liq)}</td><td class="n">${kwh(r.kwh)}</td><td class="n">${brl(r.cred)}</td></tr>`).join("")}</tbody></table>
 <h2>Por cliente</h2>
 <table><thead><tr><th>Cliente</th><th class="n">Faturas</th><th class="n">Copel sem usina</th><th class="n">Pagou</th><th class="n">Economia</th></tr></thead>
-<tbody>${porCli.map(r => `<tr><td><b>${esc(r.c.nome)}</b></td><td class="n">${r.n}</td><td class="n">${brl(r.sem)}</td><td class="n">${brl(r.custo)}</td><td class="n pos">${brl(r.eco)}<small>${pct(r.sem ? r.eco / r.sem : 0)}</small></td></tr>`).join("")}</tbody></table>
+<tbody>${porCli.map(r => `<tr><td><b>${esc(r.c.nome)}</b></td><td class="n">${r.n}</td><td class="n">${brl(r.sem)}</td><td class="n">${brl(r.custo)}</td><td class="n ${cor(r.eco)}">${brl(r.eco)}<small>${pct(r.sem ? r.eco / r.sem : 0)}</small></td></tr>`).join("")}</tbody></table>
 <div class="box"><h3>Conferência da base</h3><p>${conf.resumo.erro} erro(s), ${conf.resumo.atencao} ponto(s) de atenção e ${conf.resumo.info} observação(ões).</p>
 ${erros.length ? `<ul>${erros.map(a => `<li>${esc(a.texto)}</li>`).join("")}</ul>` : ""}</div>`;
   return shell("Consolidado P3", periodo(q.de, q.ate), corpo, `${M.length} mês(es)`);
@@ -471,14 +475,12 @@ function projecao(pj) {
   const ecoMes = A.economia / nM, hojeMes = A.hoje / nM, novoMes = A.total / nM;
   const pctMedio = A.hoje ? A.economia / A.hoje : 0;
   const cliente = pj.cliente || r.contas[0].titular || "—";
-  const acordoTxt = p.acordo === "kwh" ? `${brl(p.valorKwh)} por kWh compensado` : p.acordo === "desconto" ? `${fmtPct(p.desconto)} de desconto sobre o valor do crédito` : `${brl(p.valorFixo)} fixos por mês`;
-  const geracaoTxt = p.geracaoModo === "kwp" ? `${num(p.kwp).toLocaleString("pt-BR")} kWp${p.local && p.local.meses ? ` em ${p.local.achado || p.local.nome} — ${num(p.local.anual).toLocaleString("pt-BR")} kWh/kWp/ano (${p.local.fonte})` : " — média do Paraná, ~1.400 kWh/kWp/ano"}`
-    : p.geracaoModo === "usina" ? "histórico real de geração da usina (demonstrativos da Copel)" : p.geracaoModo === "fixa" ? `${kwh(p.geracaoUsina)} por mês` : "";
-  const localCurto = p.local ? String(p.local.achado || p.local.nome || "").split(",").map(x => x.trim()).filter(x => x && !/^Região/i.test(x) && !/^d+$/.test(x)).slice(0, 2).join(", ") : "";
+  const acordoTxt = p.acordo === "kwh" ? `${brlKwh(p.valorKwh)} por kWh compensado` : p.acordo === "desconto" ? `${fmtPct(p.desconto)} de desconto sobre o valor do crédito` : `${brl(p.valorFixo)} fixos por mês`;
+  const localCurto = p.local ? String(p.local.achado || p.local.nome || "").split(",").map(x => x.trim()).filter(x => x && !/^Região/i.test(x) && !/^\d+$/.test(x)).slice(0, 2).join(", ") : "";
   const usinaTxt = p.geracaoModo === "kwp" ? `${num(p.kwp).toLocaleString("pt-BR")} kWp${localCurto ? ` em ${localCurto}` : ""}`
     : p.geracaoModo === "usina" ? "geração real da usina (demonstrativos Copel)" : p.geracaoModo === "fixa" ? `${kwh(p.geracaoUsina)}/mês` : "";
   const custoUsina = A.custosUsinaCliente ? A.custosUsinaCliente / nM : 0;
-  const arrendTxt = p.acordo === "kwh" ? `${brl(p.valorKwh)} por kWh compensado` : p.acordo === "desconto" ? `${fmtPct(p.desconto)} de desconto sobre o crédito` : `${brl(p.valorFixo)} por mês`;
+  const arrendTxt = p.acordo === "kwh" ? `${brlKwh(p.valorKwh)} por kWh compensado` : p.acordo === "desconto" ? `${fmtPct(p.desconto)} de desconto sobre o crédito` : `${brl(p.valorFixo)} por mês`;
   const max = Math.max(1, ...M.map(m => m.hoje));
   const ucsTxt = r.contas.map(c => `${String(c.uc || "").length >= 11 ? String(c.uc).padStart(15, "0") : c.uc}`).join(", ");
   const mesesPositivos = M.filter(m => m.economia > 0).length;
@@ -592,7 +594,7 @@ ${G ? `<li style="font-size:7.3pt;margin:0">Geração: ${p.geracaoModo === "kwp"
 // PDF para o dono da usina: quanto ele recebe da P3 pelo arrendamento (sem os números do cliente).
 function projecaoDono(pj, P, r, anosSeq) {
   const p = pj.params || {}, im = p.intermediacao || {}, A = r.anual, M = r.meses, nM = M.length;
-  const valorTxt = im.modo === "fixo" ? `${brl(im.valorFixo)} por mês` : `${brl(im.valorKwh)} por kWh compensado`;
+  const valorTxt = im.modo === "fixo" ? `${brl(im.valorFixo)} por mês` : `${brlKwh(im.valorKwh)} por kWh compensado`;
   const dono = im.dono || "Proprietário da usina";
   const custos = A.donoCustos > 0;
   const total5 = anosSeq.reduce((s, a) => s + num(a.donoLiquido), 0);

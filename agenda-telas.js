@@ -1,8 +1,8 @@
 /*
-  Agenda viva — desenho das visões (Hoje, Semana e Mês) em HTML puro, a partir dos itens de agenda.js.
+  Agenda viva — desenho das visões (Dia, Semana e Mês) em HTML puro, a partir dos itens de agenda.js.
   Só devolve strings; quem liga cliques, Realtime e relógios é a tela (views-agenda.js).
 
-  ctx = { visao, dia: "AAAA-MM-DD", agoraMs, quem: "todos"|"Eduardo"|"Rafael", esc, aoVivo: "ligado"|"caido", novos: Set<id> }
+  ctx = { visao, dia: "AAAA-MM-DD", agoraMs, quem: "todos"|"Eduardo"|"Rafael", esc, aoVivo: "ligado"|"caido", novos: Set<id>, tudo: true mostra todos os atrasados }
   Cada visão recebe todos os itens e aplica o filtro de ctx.quem. Todo texto passa por ctx.esc.
   Datas por conta em UTC e hora de Brasília por conta explícita (-3 h): nada depende do fuso do aparelho.
 */
@@ -45,19 +45,20 @@
     return c.join(" ");
   }
   // Item com link abre a tela dele; Google (sem link) abre só um balão com local e descrição.
-  const clique = (i, esc) => (i.link ? ` data-ag-item="${esc(i.id)}"` : i.fonte === "google" ? ` data-ag-info="${esc(i.id)}"` : "");
+  const TECLA = ` role="button" tabindex="0"`; // Enter e espaço funcionam como o clique
+  const clique = (i, esc) => (i.link ? ` data-ag-item="${esc(i.id)}"${TECLA}` : i.fonte === "google" ? ` data-ag-info="${esc(i.id)}"${TECLA}` : "");
   const ponto = i => `<span class="ag-ponto ag-f-${i.fonte}"></span>`;
   function acoes(i, esc) {
     const id = esc(i.id);
     // Tarefa: concluir (ou reabrir) e editar ali mesmo, sem ir para a tela de Tarefas.
     if (i.fonte === "tarefa")
-      return `<span class="ag-acoes">${i.feito ? `<button type="button" class="ag-acao" data-ag-reabrir="${id}" title="Reabrir">↺</button>`
-        : `<button type="button" class="ag-acao" data-ag-concluir="${id}" title="Concluir">✓</button>`}`
-        + `<button type="button" class="ag-acao" data-ag-editar="${id}" title="Editar">✎</button></span>`;
+      return `<span class="ag-acoes">${i.feito ? `<button type="button" class="ag-acao" data-ag-reabrir="${id}" title="Reabrir" aria-label="Reabrir">↺</button>`
+        : `<button type="button" class="ag-acao" data-ag-concluir="${id}" title="Concluir" aria-label="Concluir">✓</button>`}`
+        + `<button type="button" class="ag-acao" data-ag-editar="${id}" title="Editar" aria-label="Editar">✎</button></span>`;
     if (i.fonte !== "whatsapp") return "";
-    return `<span class="ag-acoes">${i.feito ? "" : `<button type="button" class="ag-acao" data-ag-feito="${id}" title="Marcar como feito">✓</button>`}`
-      + `<button type="button" class="ag-acao" data-ag-remover="${id}" title="Tirar da agenda">✕</button>`
-      + `<button type="button" class="ag-acao" data-ag-conversa="${id}" title="Abrir a conversa">💬</button></span>`;
+    return `<span class="ag-acoes">${i.feito ? "" : `<button type="button" class="ag-acao" data-ag-feito="${id}" title="Marcar como feito" aria-label="Marcar como feito">✓</button>`}`
+      + `<button type="button" class="ag-acao" data-ag-remover="${id}" title="Tirar da agenda" aria-label="Tirar da agenda">✕</button>`
+      + `<button type="button" class="ag-acao" data-ag-conversa="${id}" title="Abrir a conversa" aria-label="Abrir a conversa">💬</button></span>`;
   }
 
   function periodo(ctx) {
@@ -72,13 +73,13 @@
 
   function topo(ctx) {
     const pill = (attr, valor, rotulo, on) => `<button type="button" class="ag-pill${on ? " on" : ""}" ${attr}="${valor}">${rotulo}</button>`;
-    const visoes = [["hoje", "Hoje"], ["semana", "Semana"], ["mes", "Mês"]].map(([v, r]) => pill("data-ag-visao", v, r, ctx.visao === v)).join("");
+    const visoes = [["hoje", "Dia"], ["semana", "Semana"], ["mes", "Mês"]].map(([v, r]) => pill("data-ag-visao", v, r, ctx.visao === v)).join("");
     const quem = [["todos", "Os dois"], ["Eduardo", "Eduardo"], ["Rafael", "Rafa"]].map(([v, r]) => pill("data-ag-quem", v, r, (ctx.quem || "todos") === v)).join("");
     const legenda = LEGENDA.map(([f, r]) => `<span><i class="ag-f-${f}"></i>${r}</span>`).join("");
     const vivo = ctx.aoVivo === "caido" ? `<span class="ag-vivo caido">reconectando…</span>` : `<span class="ag-vivo">ao vivo ●</span>`;
     return `<div class="ag-topo"><div class="ag-grupo">${visoes}</div><div class="ag-grupo">${quem}</div>`
-      + `<div class="ag-grupo ag-nav"><button type="button" class="ag-seta" data-ag-andar="-1" title="Anterior">‹</button>`
-      + `<span class="ag-periodo">${ctx.esc(periodo(ctx))}</span><button type="button" class="ag-seta" data-ag-andar="1" title="Próximo">›</button>`
+      + `<div class="ag-grupo ag-nav"><button type="button" class="ag-seta" data-ag-andar="-1" title="Anterior" aria-label="Anterior">‹</button>`
+      + `<span class="ag-periodo">${ctx.esc(periodo(ctx))}</span><button type="button" class="ag-seta" data-ag-andar="1" title="Próximo" aria-label="Próximo">›</button>`
       + `<button type="button" class="ag-pill" data-ag-hoje>Hoje</button></div>`
       + `<button type="button" class="ag-pill ag-nova" data-ag-nova="${ctx.dia}">+ Tarefa</button><div class="ag-legenda">${legenda}</div>${vivo}</div>`;
   }
@@ -86,27 +87,30 @@
   // ----- Hoje -----
   function painelAgora(itens, ctx) {
     const esc = ctx.esc, hoje = A.hojeBrasilia(ctx.agoraMs);
-    const agora = A.doDia(itens, hoje).filter(i => i.hora && A.estado(i, ctx.agoraMs) === "acontecendo");
+    // Inclui o que começou ontem e passou da meia-noite.
+    const agora = itens.filter(i => i.hora && A.estado(i, ctx.agoraMs) === "acontecendo");
     const cartoes = agora.map(i => {
       const ini = Date.parse(`${i.dia}T${i.hora}:00-03:00`), dur = duracao(i);
       const feito = Math.min(100, Math.max(0, Math.round((ctx.agoraMs - ini) / 600 / dur)));
-      const fim = hhmm(Math.min(minutos(i.hora) + dur, 1440));
+      const fim = hhmm((minutos(i.hora) + dur) % 1440);
       const quem = i.quem ? `${esc(i.quem)} · ` : "";
       return `<div class="${classes(i, ctx, "ag-grande")}"${clique(i, esc)}><b>${esc(i.titulo)}</b>`
         + `<span>${quem}${i.hora}–${fim} · ${FONTE[i.fonte] || ""}</span><div class="ag-barra"><i style="width:${feito}%"></i></div>${acoes(i, esc)}</div>`;
     }).join("");
 
-    const at = A.atencao(itens, ctx.agoraMs);
+    const at = A.atencao(itens, ctx.agoraMs, ctx.tudo ? Infinity : undefined);
+    const mais = (texto, cls) => `<div class="ag-li${cls}" data-ag-tudo="${ctx.tudo ? "" : "1"}"${TECLA}><span>${texto}</span></div>`;
     const linhas = [];
     for (const i of at.atrasados) {
       const quando = i.hora && i.dia === hoje ? `atrasado desde ${hh(i.hora)}` : `venceu ${ddmm(i.dia)}`;
       linhas.push(`<div class="ag-li ag-li-atrasado"${clique(i, esc)}>${ponto(i)}<span>${esc(i.titulo)}${i.quem ? ` (${curto(i.quem)})` : ""} · ${quando}</span>${acoes(i, esc)}</div>`);
     }
-    if (at.maisAtrasados) linhas.push(`<div class="ag-li ag-li-atrasado"><span>+${at.maisAtrasados} ${at.maisAtrasados > 1 ? "atrasados" : "atrasado"}</span></div>`);
+    if (at.maisAtrasados) linhas.push(mais(`+${at.maisAtrasados} ${at.maisAtrasados > 1 ? "atrasados" : "atrasado"} · ver todos`, " ag-li-atrasado"));
     for (const c of conflitosDe(itens, ctx.dia, ctx))
       linhas.push(`<div class="ag-li ag-li-conflito">⚠ <span>${ctx.dia === hoje ? "" : `${DIAS[diaSemana(ctx.dia)]} ${ddmm(ctx.dia)}: `}${esc(textoConflito(c))}</span></div>`);
     for (const i of at.marcos) linhas.push(`<div class="ag-li"${clique(i, esc)}>${ponto(i)}<span>${esc(i.titulo)} · hoje</span></div>`);
-    if (at.maisMarcos) linhas.push(`<div class="ag-li"><span>+${at.maisMarcos} para hoje</span></div>`);
+    if (at.maisMarcos) linhas.push(mais(`+${at.maisMarcos} para hoje · ver todos`, ""));
+    if (ctx.tudo && (at.atrasados.length > 8 || at.marcos.length > 8)) linhas.push(mais("mostrar menos", ""));
 
     const prox = A.proximas(itens, ctx.agoraMs).map(i => `<div class="ag-li"${clique(i, esc)}>${ponto(i)}`
       + `<span>${i.dia === hoje ? "" : "amanhã "}${i.hora} ${esc(i.titulo)}${i.quem ? ` · ${curto(i.quem)}` : ""}</span><span class="ag-conta">${esc(A.contagem(i.faltaMin))}</span>${acoes(i, esc)}</div>`).join("");
@@ -176,8 +180,8 @@
       const cls = ["ag-diacard", d === hoje ? "ag-hojecard" : "", oc.nivel === "cheio" ? "ag-cheio" : "", doDia.length ? "" : "ag-semitem"].filter(Boolean).join(" ");
       const chips = doDia.map(i => `<div class="${classes(i, ctx, "ag-chip")}"${clique(i, esc)}><b>${i.hora || "—"}</b>`
         + `<span class="ag-tit">${esc(i.titulo)}</span>${i.quem ? `<span class="ag-marca">${i.quem === "Eduardo" ? "E" : "R"}</span>` : ""}${acoes(i, esc)}</div>`).join("");
-      const avisos = conflitosDe(lista, d, ctx).map(c => `<div class="ag-aviso">⚠ ${esc(textoConflito(c))}</div>`).join("");
-      cartoes.push(`<div class="${cls}"><h5 data-ag-dia="${d}">${SEMANA[k]} ${Number(d.slice(8, 10))}${d === hoje ? ` <span class="ag-selo-hoje">hoje</span>` : ""}<button type="button" class="ag-mais-dia" data-ag-nova="${d}" title="Nova tarefa neste dia">+</button></h5>`
+      const avisos = conflitosDe(lista, d, ctx).map(c => `<div class="ag-aviso" data-ag-dia="${d}"${TECLA}>⚠ ${esc(textoConflito(c))}</div>`).join("");
+      cartoes.push(`<div class="${cls}"><h5 data-ag-dia="${d}"${TECLA} title="Abrir o dia">${SEMANA[k]} ${Number(d.slice(8, 10))}${d === hoje ? ` <span class="ag-selo-hoje">hoje</span>` : ""}<button type="button" class="ag-mais-dia" data-ag-nova="${d}" title="Nova tarefa neste dia" aria-label="Nova tarefa neste dia">+</button></h5>`
         + `<div class="ag-carga ag-carga-${oc.nivel}"><i style="width:${Math.min(100, oc.n * 12.5)}%"></i></div>${chips}${avisos}</div>`);
     }
     return `<div class="ag-semana">${cartoes.join("")}</div>`;

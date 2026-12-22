@@ -52,25 +52,36 @@
     return out;
   }
 
+  // Mês em que o custo fixo passou a valer. Sem "a partir de", usa o dia do cadastro; sem nenhum dos dois, não inventa passado.
+  const comecoDoFixo = f => f.inicio || String(f.criado_em || "").slice(0, 7) || null;
+  // Meses anteriores (até 12) em que um custo fixo venceu e ninguém lançou: continua atrasado, não some na virada do mês.
+  function previstosAtrasados(fixos, custos, comp) {
+    const de = motor.addMonths(comp, -12);
+    return (fixos || []).filter(comecoDoFixo).flatMap(f => previstos([f], custos, de, 12).filter(c => c.competencia >= comecoDoFixo(f)));
+  }
+
+  // Parcela de um serviço que a própria P3 fez (parcelas.js): nasce "paga" só para virar reembolso do dono, sem sair dinheiro do caixa.
+  const parcelaDeServico = c => c.reembolso === "dono" && (/ \(parcela \d+\/\d+\)$/.test(c.descricao || "") || /^Serviço parcelado, total /.test(c.obs || ""));
+
   // Projeção mês a mês: arrendamento contratado das usinas ativas, gestão da P3 e custos (lançados + previstos),
   // separados por quem arca no fim (P3, dono ou cliente).
   function previsao(db, de, meses) {
     meses = meses || 6;
     const prev = previstos(db.custosFixos, db.custos, de, meses);
-    const arca = c => motor.arcaDono(c) ? "dono" : (c.pago_por === "cliente" ? "cliente" : "p3");
+    const arca = c => motor.arcaDono(c) ? "dono" : (c.pago_por === "cliente" || c.reembolso === "cliente" ? "cliente" : "p3");
     const out = [];
     for (let i = 0; i < meses; i++) {
       const comp = motor.addMonths(de, i);
       const lista = (db.custos || []).filter(c => c.competencia === comp).concat(prev.filter(c => c.competencia === comp));
-      const ativas = (db.usinas || []).filter(u => u.status !== "inativa" && (!u.inicio_operacao || comp >= u.inicio_operacao) && (!u.fim_operacao || comp <= u.fim_operacao));
+      const ativas = (db.usinas || []).filter(u => u.status !== "inativa" && u.inicio_operacao && comp >= u.inicio_operacao && (!u.fim_operacao || comp <= u.fim_operacao));
       const gestao = soma(ativas, u => u.gestao_modo === "valor" ? u.gestao_valor : n(u.arrendamento_mensal) * n(u.gestao_pct) / 100);
       const custoP3 = soma(lista.filter(c => arca(c) === "p3"), c => c.valor);
       out.push({
         competencia: comp, arrendamento: soma(ativas, u => u.arrendamento_mensal), gestao, custoP3,
         custoDono: soma(lista.filter(c => arca(c) === "dono"), c => c.valor),
         custoCliente: soma(lista.filter(c => arca(c) === "cliente"), c => c.valor),
-        saiCaixaP3: soma(lista.filter(daP3), c => c.valor),
-        lancado: soma(lista.filter(c => !c.previsto), c => c.valor), previsto: soma(lista.filter(c => c.previsto), c => c.valor),
+        saiCaixaP3: soma(lista.filter(c => daP3(c) && !parcelaDeServico(c)), c => c.valor),
+        previsto: soma(lista.filter(c => c.previsto), c => c.valor),
         resultadoP3: r2(gestao - custoP3)
       });
     }
@@ -85,7 +96,7 @@
   // Com os custos fixos, a previsão dos próximos meses entra no calendário (marcada como prevista).
   function visao(custos, hoje, dias, fixos) {
     dias = dias || 30;
-    if (fixos) custos = (custos || []).concat(previstos(fixos, custos, hoje.slice(0, 7), 3));
+    if (fixos) custos = (custos || []).concat(previstosAtrasados(fixos, custos, hoje.slice(0, 7)), previstos(fixos, custos, hoje.slice(0, 7), 3));
     const fim = somaDias(hoje, dias - 1), fimSemana = somaDias(hoje, (7 - diaSemana(hoje)) % 7);
     const abertos = (custos || []).filter(emAberto);
     const janela = abertos.filter(c => c.vencimento && c.vencimento >= hoje && c.vencimento <= fim);
@@ -110,6 +121,30 @@
       aReceber: soma(pend, c => c.valor), qtdAReceber: pend.length,
       calendario, semanas, categorias: [...cats.entries()].map(([categoria, valor]) => ({ categoria, valor })).sort((a, b) => b.valor - a.valor),
       proximos: [...atrasados, ...janela].sort((a, b) => a.vencimento.localeCompare(b.vencimento))
+    };
+  }
+
+  /*
+    Tudo o que vence nos próximos dias, numa lista só: contas da empresa (p3_contas) + custos das usinas que a P3 paga.
+    Vencidos entram marcados como atrasados. Sem vencimento fica fora da lista e volta somado em "semData".
+      { pagar, receber: [{ descricao, valor, vencimento, atrasado, origem: "empresa"|"usina", usina_id, quem, href }], semData, total }
+  */
+  function proximos({ custos, custosFixos, contas, hoje, dias }) {
+    dias = dias || 30;
+    const fim = somaDias(hoje, dias - 1), v = visao(custos, hoje, dias, custosFixos || []);
+    const ordem = (a, b) => a.vencimento.localeCompare(b.vencimento);
+    const abertas = (contas || []).filter(c => c.status === "aberto");
+    const daEmpresa = tipo => abertas.filter(c => (c.tipo === "receber") === (tipo === "receber"));
+    const linha = (c, origem, href) => ({ descricao: c.descricao, valor: n(c.valor), vencimento: c.vencimento, atrasado: c.vencimento < hoje, origem, usina_id: c.usina_id || null, quem: c.contraparte || c.fornecedor || null, href });
+    const empresa = tipo => daEmpresa(tipo).filter(c => c.vencimento && c.vencimento <= fim).map(c => linha(c, "empresa", `#/financeiro-p3/${encodeURIComponent(c.id)}`));
+    const pagar = empresa("pagar").concat(v.proximos.map(c => linha(c, "usina", `#/financeiro/custos/${c.competencia}${c.usina_id ? `/${encodeURIComponent(c.usina_id)}` : ""}`))).sort(ordem);
+    const receber = empresa("receber").sort(ordem);
+    const valor = (arr, f) => soma(arr.filter(f || (() => true)), c => c.valor);
+    const semData = tipo => soma(daEmpresa(tipo).filter(c => !c.vencimento), c => c.valor);
+    return {
+      pagar, receber, semData: { pagar: r2(semData("pagar") + v.semData), receber: semData("receber") },
+      total: { pagar: valor(pagar), pagarEmpresa: valor(pagar, c => c.origem === "empresa"), pagarUsinas: valor(pagar, c => c.origem === "usina"), pagarAtrasado: valor(pagar, c => c.atrasado),
+        receber: valor(receber), receberAtrasado: valor(receber, c => c.atrasado) }
     };
   }
 
@@ -143,5 +178,5 @@
     return { competencia: comp, usinas, donos: [...donos.values()] };
   }
 
-  return { gerarDoMes, previstos, previsao, visao, acertoMes, vencimentoDe, reembolsoPendente, emAberto, CATEGORIAS };
+  return { gerarDoMes, previstos, previsao, visao, proximos, acertoMes, parcelaDeServico, vencimentoDe, reembolsoPendente, emAberto, CATEGORIAS };
 });

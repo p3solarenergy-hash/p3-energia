@@ -55,16 +55,24 @@
   function lerBoletos(texto, hoje) {
     const t = String(texto || "").replace(/\r/g, "");
     // Linhas digitáveis, na ordem em que aparecem; a mesma linha costuma vir duas vezes por boleto.
-    const vistos = new Set(), boletos = [];
-    const re = /(?:\d[\d. ]{45,62}\d)/g;
+    // Primeiro no desenho exato dos campos (aceita outro número encostado, como o código do banco); depois, solto.
+    const vistos = new Set(), boletos = [], lidos = [];
     let m;
-    while ((m = re.exec(t))) {
+    for (const re of [
+      /(?<![\d.])\d{5}[. ]?\d{5} ?\d{5}[. ]?\d{6} ?\d{5}[. ]?\d{6} ?\d ?\d{14}(?!\d)/g,
+      /(?<![\d.])8\d{10}[- ]*\d(?: ?\d{11}[- ]*\d){3}(?!\d)/g,
+      /\d[\d. ]{45,62}\d/g
+    ]) while ((m = re.exec(t))) {
+      // Trecho que já virou boleto não é lido de novo com um dígito vizinho junto.
+      const ini = m.index, fim = ini + m[0].length;
+      if (lidos.some(([a, b]) => ini < b && fim > a)) continue;
       const d = m[0].replace(/\D/g, "");
       const lido = lerLinha(d, hoje);
       if (!lido || vistos.has(d) || !(lido.valor > 0)) continue;
-      vistos.add(d);
-      boletos.push({ ...lido, codigo: formatarLinha(d), pos: m.index });
+      vistos.add(d); lidos.push([ini, fim]);
+      boletos.push({ ...lido, codigo: formatarLinha(d), pos: ini });
     }
+    boletos.sort((a, b) => a.pos - b.pos);
     // Pix: do "000201" até o "6304" + 4 caracteres de conferência.
     const pixs = [];
     const rp = /000201[\s\S]{20,600}?6304[0-9A-F]{4}/g;

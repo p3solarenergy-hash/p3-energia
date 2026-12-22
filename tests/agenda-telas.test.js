@@ -57,7 +57,7 @@ test("hoje: acontecendo tem barra de progresso, novo desliza, whatsapp tem açõ
 
 test("hoje: ações do whatsapp ficam na linha de Próximas (visível no celular)", () => {
   const html = T.hoje([it({ id: "whatsapp:8", fonte: "whatsapp", titulo: "Ligar Saulo", hora: "15:30", quem: "Eduardo", link: { rota: "cerebro", grupo: "g" } })], ctx());
-  const linha = html.match(/<div class="ag-li" data-ag-item="whatsapp:8">.*?<\/div>/);
+  const linha = html.match(/<div class="ag-li" data-ag-item="whatsapp:8" role="button" tabindex="0">.*?<\/div>/);
   assert.ok(linha, "linha de Próximas");
   for (const a of ["data-ag-feito", "data-ag-remover", "data-ag-conversa"]) assert.match(linha[0], new RegExp(`<button type="button" class="ag-acao" ${a}="whatsapp:8"`));
 });
@@ -127,8 +127,10 @@ test("hoje: Precisa de atenção mostra até 8 atrasados e um +N", () => {
   const itens = Array.from({ length: 10 }, (_, k) => it({ id: `tarefa:${k}`, titulo: `Atrasada ${k}`, dia: `2026-12-0${k}`.replace("-00", "-10"), tipo: "prazo" }));
   const html = T.hoje(itens, ctx());
   assert.equal(conta(html, /class="ag-li ag-li-atrasado"/g), 9);
-  assert.match(html, /\+2 atrasados/);
-  assert.match(T.hoje(itens.slice(0, 9), ctx()), /\+1 atrasado</);
+  assert.match(html, /\+2 atrasados/); assert.match(html, /data-ag-tudo="1"/);
+  const tudo = T.hoje(itens, ctx({ tudo: true }));
+  assert.equal(conta(tudo, /venceu \d\d\/12/g), 10); assert.match(tudo, /mostrar menos/); assert.doesNotMatch(tudo, /ver todos/);
+  assert.match(T.hoje(itens.slice(0, 9), ctx()), /\+1 atrasado · ver todos</);
 });
 
 test("topo: visões, filtro, setas, hoje, legenda e selo", () => {
@@ -158,4 +160,24 @@ test("semana: cada dia tem + para tarefa nova naquele dia; topo tem + Tarefa", (
   const html = T.semana([], ctx({ visao: "semana" }));
   assert.equal(conta(html, /data-ag-nova="2026-12-\d\d"/g), 7);
   assert.match(T.topo(ctx()), /data-ag-nova="2026-12-14"/);
+});
+
+test("itens da agenda aceitam teclado nas três visões", () => {
+  const i = it({ id: "obra:1", fonte: "obra", titulo: "Obra", hora: "14:00", quem: "Eduardo", link: { rota: "obras", id: "1" } });
+  const g = it({ id: "google:u:2026-12-14:15:00", fonte: "google", titulo: "Call", hora: "15:00", quem: "Eduardo", link: null });
+  const dia = T.hoje([i, g], ctx()), sem = T.semana([i, g], ctx({ visao: "semana" }));
+  for (const h of [dia, sem]) { assert.match(h, /data-ag-item="obra:1" role="button" tabindex="0"/); assert.match(h, /data-ag-info="google:u:2026-12-14:15:00" role="button" tabindex="0"/); }
+  assert.equal(conta(sem, /<h5 data-ag-dia="2026-12-\d\d" role="button" tabindex="0"/g), 7);
+  assert.match(T.mes([i], ctx({ visao: "mes" })), /data-ag-dia="2026-12-14" role="button" tabindex="0"/);
+});
+
+test("topo: a visão chama Dia e o botão de voltar chama Hoje", () => {
+  const html = T.topo(ctx());
+  assert.match(html, /data-ag-visao="hoje">Dia</); assert.match(html, /data-ag-hoje>Hoje</);
+  assert.equal(conta(html, />Hoje</g), 1);
+});
+
+test("dia: o que começou ontem às 22h e vai até 1h aparece em Acontecendo agora depois da meia-noite", () => {
+  const html = T.hoje([it({ id: "google:u:2026-12-13:22:00", fonte: "google", titulo: "Plantão", dia: "2026-12-13", hora: "22:00", duracao: 180, link: null })], ctx({ agoraMs: em("2026-12-14", "00:30") }));
+  assert.match(html, /22:00–01:00/);
 });

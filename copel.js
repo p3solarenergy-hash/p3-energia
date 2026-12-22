@@ -102,10 +102,10 @@
     const ger = /Geradora:\s*UC\s*(\d+)/i.exec(t); if (ger) f.geradoraConces = ucKey(ger[1]);
     f.beneficiaria = /UC benefici[áa]ria SCEE/i.test(t);
     f.microgeradora = /Unidade Micro\/Minigeradora/i.test(t);
-    const saldo = /Saldo Acumulado em cada Posto Hor[áa]rio:\s*Todos os Per[ií]odos\s+(\d+)/i.exec(t);
-    if (saldo) f.saldoCreditosKwh = Number(saldo[1]);
-    const expira = /Saldo a Expirar Pr[óo]ximo M[êe]s:\s*Todos os Per[ií]odos\s+(\d+)/i.exec(t);
-    if (expira) f.saldoExpirarKwh = Number(expira[1]);
+    const saldo = /Saldo Acumulado em cada Posto Hor[áa]rio:\s*Todos os Per[ií]odos\s+(\d[\d.]*(?:,\d+)?)/i.exec(t);
+    if (saldo) f.saldoCreditosKwh = brNum(saldo[1]); // 1.234 = mil duzentos e trinta e quatro
+    const expira = /Saldo a Expirar Pr[óo]ximo M[êe]s:\s*Todos os Per[ií]odos\s+(\d[\d.]*(?:,\d+)?)/i.exec(t);
+    if (expira) f.saldoExpirarKwh = brNum(expira[1]);
     const band = /Periodos Band\.Tarif\.:\s*([^\n]+)/i.exec(t); if (band) f.bandeiras = band[1].trim();
     const fase = /\n(Monof|Bif|Trif)[aá]sico\b/i.exec(t); if (fase) f.fase = { monof: "monofasico", bif: "bifasico", trif: "trifasico" }[fase[1].toLowerCase()];
     // Alíquotas: "ICMS / COFINS / PIS", depois as 3 bases e os 3 percentuais.

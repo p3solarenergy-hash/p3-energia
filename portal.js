@@ -9,10 +9,17 @@
   const data = iso => new Date(iso).toLocaleDateString("pt-BR");
   const kpi = (t, v, s, dest) => `<div class="kpi${dest ? " dest" : ""}"><small>${esc(t)}</small><b>${v}</b><span>${esc(s || "")}</span></div>`;
 
+  function semRede(texto) {
+    $("#lista").innerHTML = `<div class="vazio">${esc(texto)} <button type="button" id="denovo">Tentar de novo</button></div>`;
+    $("#denovo").onclick = () => { $("#lista").innerHTML = `<div class="vazio">Carregando…</div>`; iniciar(); };
+  }
+
   async function iniciar() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) return location.replace("login.html");
     const r = await sb.rpc("meu_perfil");
+    // Falha de rede não é falta de acesso: a pessoa continua dentro e tenta de novo.
+    if (r.error) return semRede("Não consegui falar com o servidor. Confira a internet.");
     const eu = r.data && r.data[0];
     if (!eu) { await sb.auth.signOut(); return location.replace("login.html"); }
     if (eu.papel === "admin") return location.replace("index.html");
@@ -23,7 +30,7 @@
     if (eu.trocar_senha) abrirSenha(true);
 
     const pubs = await sb.from("publicacoes").select("id, tipo, de, ate, titulo, resumo, publicado_em").order("ate", { ascending: false }).order("de", { ascending: false });
-    if (pubs.error) { $("#lista").innerHTML = `<div class="vazio">Não consegui carregar os relatórios. Tente de novo em instantes.</div>`; return; }
+    if (pubs.error) return semRede("Não consegui carregar os relatórios.");
     const lista = pubs.data || [];
     if (!lista.length) { $("#lista").innerHTML = `<div class="vazio">Ainda não há relatórios publicados para você.</div>`; return; }
     const ult = lista[0], z = ult.resumo || {};

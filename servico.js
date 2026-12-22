@@ -143,7 +143,16 @@
       const f = it.campos, b = this.base;
       if (!f || f.tipo !== "fatura") throw new Error("Dados da fatura ausentes.");
       let ucId = it.uc_id;
-      if (!ucId && it.novaUc) ucId = (await this.criarUc(it.novaUc, f)).id;
+      if (!ucId && it.novaUc) {
+        // Outra fatura da mesma leva (ou uma tentativa que parou no meio) já pode ter criado esta UC: usa a mesma.
+        const ja = await b.findUc(f.uc, f.ucConces);
+        if (!ja) ucId = (await this.criarUc(it.novaUc, f)).id;
+        else {
+          ucId = ja.id;
+          const n = it.novaUc;
+          if (n.usina_id && !n.usina_geradora_id && !ja.usina_geradora_id && !res(await this.sb.from("vinculos").select("id").eq("uc_id", ja.id)).length) await b.insert("vinculos", { uc_id: ja.id, usina_id: n.usina_id, percentual: n.percentual || 100 });
+        }
+      }
       if (!ucId) throw new Error("Escolha a UC (ou cadastre a nova) antes de lançar.");
       const uc = await b.get("ucs", ucId);
       const cliente = uc.cliente_id ? await b.get("clientes", uc.cliente_id) : null;
@@ -245,9 +254,13 @@
       const out = [];
       const faturas = (await this.base.all("faturas")).filter(f => f.documento_id);
       for (const f of faturas) {
-        const d = await this.baixarDocumento(f.documento_id);
-        if (!d) { out.push({ fatura_id: f.id, problema: "PDF arquivado não encontrado." }); continue; }
-        const r = copel.parse(await extract(new Uint8Array(await d.blob.arrayBuffer())));
+        // Um PDF com defeito não pode parar a conferência dos outros.
+        let r;
+        try {
+          const d = await this.baixarDocumento(f.documento_id);
+          if (!d) { out.push({ fatura_id: f.id, problema: "PDF arquivado não encontrado." }); continue; }
+          r = copel.parse(await extract(new Uint8Array(await d.blob.arrayBuffer())));
+        } catch (e) { out.push({ fatura_id: f.id, problema: `Não consegui reler o PDF: ${e.message}` }); continue; }
         if (!r.ok) { out.push({ fatura_id: f.id, problema: r.erro }); continue; }
         const c = r.campos, dif = [];
         if (Math.abs(c.total - f.total) > 0.005) dif.push(`total ${f.total} × PDF ${c.total}`);

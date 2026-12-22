@@ -6,40 +6,41 @@
 <link rel="icon" type="image/png" sizes="32x32" href="icones/favicon-32.png"><link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
 <title>P3 Energy · Engenharia</title>
 <style>
-:root { --verde: #53663a; --verde2: #6f8547; --lima: #9aae2e; --fundo: #eef1ea; --tinta: #1d261c; --muted: #66735f; --linha: #dde4d6; }
+:root { --verde: #53663a; --verde2: #627c3b; --lima: #c8dc5a; --mata: #1f2a17; --fundo: #f3f5ef; --tinta: #1a2117; --muted: #67725e; --linha: #dfe5d8; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--fundo); color: var(--tinta); font: 15px/1.45 Inter, "Segoe UI", system-ui, Arial, sans-serif; }
-header { background: linear-gradient(90deg, #4f5f42, var(--verde2)); color: #fff; padding: 14px 16px; }
-header .in { max-width: 1180px; margin: 0 auto; display: flex; align-items: center; gap: 14px; }
-header svg { height: 34px; width: auto; display: block; } header .lg-a { fill: #eef3e2; } header .lg-b { fill: #cfe07a; }
-header .quem { margin-left: auto; text-align: right; font-size: 13px; color: #e3ead8; } header .quem b { display: block; color: #fff; font-size: 14px; }
-header button { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.3); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; margin-left: 6px; }
+body { margin: 0; background: var(--fundo); color: var(--tinta); font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+.barra-topo { background: var(--mata); color: #fff; padding: 14px 16px; }
+.barra-topo .in { max-width: 1180px; margin: 0 auto; display: flex; align-items: center; gap: 14px; }
+.barra-topo svg { height: 34px; width: auto; display: block; } .barra-topo .lg-a { fill: #eef3e2; } .barra-topo .lg-b { fill: var(--lima); }
+.barra-topo .quem { margin-left: auto; text-align: right; font-size: 13px; color: #e3ead8; } .barra-topo .quem b { display: block; color: #fff; font-size: 14px; }
+.barra-topo button { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.3); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; margin-left: 6px; }
 main { max-width: 1180px; margin: 0 auto; padding: 16px; }
-h1 { font-size: 20px; margin: 4px 0 2px; } .sub { color: var(--muted); margin: 0 0 14px; font-size: 14px; }
+h1 { font-size: 25px; font-weight: 650; letter-spacing: -.3px; margin: 10px 0 4px; } .sub { color: var(--muted); margin: 0 0 14px; font-size: 14px; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 16px; }
-.kpi { background: #fff; border: 1px solid var(--linha); border-radius: 12px; padding: 12px 14px; }
-.kpi small { display: block; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .4px; font-weight: 600; }
+.kpi { background: #fff; border: 1px solid var(--linha); border-radius: 10px; padding: 12px 14px; }
+.kpi small { display: block; color: var(--muted); font-size: 13px; font-weight: 500; }
 .kpi b { display: block; font-size: 22px; margin-top: 2px; font-variant-numeric: tabular-nums; } .kpi span { color: var(--muted); font-size: 12.5px; }
-.kpi.dest { background: var(--verde); border-color: var(--verde); color: #fff; } .kpi.dest small, .kpi.dest span { color: #dfe7d2; } .kpi.dest b { color: #e3f08f; }
-.lista { background: #fff; border: 1px solid var(--linha); border-radius: 12px; overflow: hidden; }
+.kpi.dest { background: var(--verde); border-color: var(--verde); color: #fff; } .kpi.dest small, .kpi.dest span { color: #dfe7d2; } .kpi.dest b { color: #fff; }
+.lista { background: #fff; border: 1px solid var(--linha); border-radius: 10px; overflow: hidden; }
 .lista button { display: flex; width: 100%; gap: 10px; align-items: center; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--linha); padding: 12px 14px; font: inherit; color: inherit; cursor: pointer; }
 .lista button:last-child { border-bottom: 0; } .lista button:hover, .lista button.on { background: #f3f6ef; }
 .lista button b { font-weight: 600; } .lista button span { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
-.vazio { background: #fff; border: 1px dashed var(--linha); border-radius: 12px; padding: 28px; text-align: center; color: var(--muted); }
+.vazio { background: #fff; border: 1px dashed var(--linha); border-radius: 10px; padding: 28px; text-align: center; color: var(--muted); }
 .ver { margin-top: 16px; } .ver .barra { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; } .ver .barra b { flex: 1; }
 .btn { background: var(--verde); color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; font: inherit; font-weight: 600; cursor: pointer; } .btn.sec { background: #fff; color: var(--tinta); border: 1px solid var(--linha); }
-iframe { width: 100%; height: 78vh; border: 1px solid var(--linha); border-radius: 12px; background: #fff; }
+iframe { width: 100%; height: 78vh; border: 1px solid var(--linha); border-radius: 10px; background: #fff; }
 .modal { position: fixed; inset: 0; background: rgba(20,28,18,.5); display: grid; place-items: center; padding: 16px; }
 .modal form { background: #fff; border-radius: 14px; padding: 22px; width: min(380px, 100%); }
 .modal h2 { margin: 0 0 6px; font-size: 18px; } .modal p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
 .modal input { width: 100%; padding: 11px; border: 1px solid #cdd6cf; border-radius: 8px; font-size: 16px; margin-bottom: 10px; }
 .erro { color: #b3261e; font-size: 14px; min-height: 1em; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--verde2); outline-offset: 2px; } .barra-topo button:focus-visible { outline-color: var(--lima); }
 [hidden] { display: none !important; }
-@media (max-width: 600px) { header .quem span { display: none; } iframe { height: 70vh; } }
+@media (max-width: 600px) { .kpis { grid-template-columns: 1fr 1fr; } .kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; } .kpi b { font-size: 19px; } .barra-topo .quem span { display: none; } iframe { height: 70vh; } }
 .aviso { background: #fff7e6; border: 1px solid #f0d9a8; border-radius: 10px; padding: 10px 12px; font-size: 13.5px; margin: 0 0 14px; }
 </style></head>
 <body>
-<header><div class="in">
+<header class="barra-topo"><div class="in">
   <svg viewBox="129 169 1743 757" role="img" aria-label="P3 Energy"><path class="lg-a" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path class="lg-b" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect class="lg-b" x="1061" y="461" width="636" height="162"/><text class="lg-a" x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg>
   <div class="quem"><b id="nome">…</b><span id="papel"></span></div>
   <button id="trocar" type="button">Senha</button><button id="sair" type="button">Sair</button>
@@ -66,9 +67,18 @@ iframe { width: 100%; height: 78vh; border: 1px solid var(--linha); border-radiu
   const sb = window.supabase.createClient(window.P3_CONFIG.url, window.P3_CONFIG.chave);
   const $ = s => document.querySelector(s);
   async function iniciar() {
-    const { data: { session } } = await sb.auth.getSession();
-    if (!session) return location.replace("login.html");
-    const r = await sb.rpc("meu_perfil");
+    let r;
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) return location.replace("login.html");
+      r = await sb.rpc("meu_perfil");
+    } catch (e) { r = { error: e }; }
+    // Internet caiu ou o banco não respondeu: o login continua valendo, é só tentar de novo.
+    if (r.error) {
+      $("#raiz").innerHTML = `<div class="vazio">Não consegui abrir agora. Confira a internet e tente de novo.<br><br><button class="btn" type="button">Tentar de novo</button></div>`;
+      $("#raiz button").onclick = () => { $("#raiz").innerHTML = `<p class="sub">Carregando…</p>`; iniciar(); };
+      return;
+    }
     const eu = r.data && r.data[0];
     if (!eu) { await sb.auth.signOut(); return location.replace("login.html"); }
     if (eu.papel === "dono" || eu.papel === "cliente") return location.replace("portal.html");
