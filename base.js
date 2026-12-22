@@ -17,7 +17,7 @@
     usina_mes: { prefix: "um", required: ["usina_id", "competencia"], json: ["custos"], fields: ["usina_id", "competencia", "arrendamento", "gestao_modo", "gestao_pct", "gestao_valor", "custos", "status", "geracao_kwh", "obs"] },
     projecoes: { prefix: "pj", fields: ["nome", "cliente", "params", "contas", "resumo", "obs"], required: ["nome"], json: ["params", "contas", "resumo"] },
     obras: { prefix: "ob", required: ["nome"], json: ["itens", "lancamentos"], fields: ["nome", "contratante", "tipo", "cidade", "vendedor", "status", "data_inicio", "data_fim", "kwp", "carregadores_dc", "carregadores_ac", "potencia_kw", "modo", "venda", "custo", "custo_material", "custo_mao_obra", "custo_outros", "imposto_pct", "admin_pct", "gestao_pct", "desconto", "valor_contratado", "itens", "lancamentos", "solar", "origem", "obs", "drive_url", "fase", "eng_responsavel", "copel", "eng_obs"] },
-    nf_regras: { prefix: "nr", required: [], json: ["usina_ids"], fields: ["tipo", "usina_ids", "incluir_uc", "usina_id", "cliente_id", "servico", "descricao", "emitente", "tomador", "dia", "valor_padrao", "custo_pct", "repasse", "ativo", "obs"] },
+    nf_regras: { prefix: "nr", required: [], json: ["usina_ids"], fields: ["tipo", "usina_ids", "incluir_uc", "usina_id", "cliente_id", "servico", "descricao", "emitente", "tomador", "dia", "valor_padrao", "custo_pct", "repasse", "com_boleto", "ativo", "obs"] },
     notas_fiscais: { prefix: "nf", required: ["competencia"], json: ["usina_ids"], fields: ["tipo", "usina_ids", "incluir_uc", "regra_id", "usina_id", "cliente_id", "referencia", "geradora_valor", "custos_valor", "competencia", "emitente", "tomador", "numero", "data_emissao", "valor", "custo_pct", "gestao_valor", "repasse_valor", "repasse_status", "repasse_em", "arquivo", "status", "obs"] },
     propostas: { prefix: "pr", required: ["tipo"], json: ["dados"], fields: ["numero", "tipo", "cliente", "cidade", "vendedor", "status", "valor_total", "dados", "obra_id", "obs"] },
     laudos: { prefix: "lt", required: ["tipo"], json: ["dados"], fields: ["numero", "tipo", "cliente", "cidade", "data", "status", "dados", "obs"] },
@@ -38,8 +38,8 @@
     envios_vistos: { prefix: "vw", required: ["tipo"], fields: ["situacao", "marcado_em"] },
     scee: { prefix: "sc", required: ["referencia"], fields: ["uc", "uc_conces", "papel", "geradora", "geradora_conces", "referencia", "saldo_anterior", "cred_recebido", "energia_injetada", "energia_ativa", "credito_utilizado", "percentual", "saldo_final", "documento_id", "emitido_em"] }
   };
-  const NUMERIC = new Set(["potencia_kwp", "duracao", "duracao_min", "cobrar_valor", "cobrar_dias", "valor_investido", "arrendamento_mensal", "gestao_pct", "gestao_valor", "defasagem", "ativa", "percentual", "dias", "total", "valor_creditos", "sem_usina", "consumo_kwh", "compensado_kwh", "iluminacao_publica", "encargos", "bandeira_valor", "saldo_creditos_kwh", "kwh_carregador", "arrendamento", "geracao_kwh", "saldo_anterior", "cred_recebido", "energia_injetada", "energia_ativa", "credito_utilizado", "saldo_final", "valor", "dia_vencimento", "kwp", "carregadores_dc", "carregadores_ac", "potencia_kw", "venda", "custo", "custo_material", "custo_mao_obra", "custo_outros", "imposto_pct", "admin_pct", "gestao_pct", "desconto", "valor_contratado", "dia", "valor_padrao", "repasse", "repasse_valor", "custo_pct", "geradora_valor", "custos_valor", "valor_total", "incluir_uc", "rel_atraso"]);
-  const TODAS = ["config", "donos", "clientes", "usinas", "ucs", "vinculos", "documentos", "faturas", "usina_mes", "scee", "projecoes", "custos_fixos", "custos", "obras", "nf_regras", "notas_fiscais", "propostas", "tarefas", "laudos", "p3_contas", "creditos_lotes", "creditos_mov", "envios", "fechamento_marcas", "envios_vistos"];
+  const NUMERIC = new Set(["potencia_kwp", "duracao", "duracao_min", "cobrar_valor", "cobrar_dias", "valor_investido", "arrendamento_mensal", "gestao_pct", "gestao_valor", "defasagem", "ativa", "percentual", "dias", "total", "valor_creditos", "sem_usina", "consumo_kwh", "compensado_kwh", "iluminacao_publica", "encargos", "bandeira_valor", "saldo_creditos_kwh", "kwh_carregador", "arrendamento", "geracao_kwh", "saldo_anterior", "cred_recebido", "energia_injetada", "energia_ativa", "credito_utilizado", "saldo_final", "valor", "dia_vencimento", "kwp", "carregadores_dc", "carregadores_ac", "potencia_kw", "venda", "custo", "custo_material", "custo_mao_obra", "custo_outros", "imposto_pct", "admin_pct", "gestao_pct", "desconto", "valor_contratado", "dia", "valor_padrao", "repasse", "repasse_valor", "custo_pct", "geradora_valor", "custos_valor", "valor_total", "incluir_uc", "com_boleto", "rel_atraso"]);
+  const TODAS = ["config", "donos", "clientes", "usinas", "ucs", "vinculos", "documentos", "faturas", "usina_mes", "scee", "projecoes", "custos_fixos", "custos", "obras", "nf_regras", "notas_fiscais", "propostas", "tarefas", "laudos", "p3_contas", "creditos_lotes", "creditos_mov", "envios", "fechamento_marcas", "envios_vistos", "agenda_eventos"];
 
   const now = () => new Date().toISOString();
   const newId = prefix => `${prefix}_${[...crypto.getRandomValues(new Uint8Array(5))].map(b => b.toString(16).padStart(2, "0")).join("")}`;
@@ -58,6 +58,17 @@
     if (/JWT|session/i.test(m)) { const e = new Error("Sessão encerrada: entre de novo."); e.sessao = true; throw e; }
     throw new Error(m);
   };
+
+  // Nome de cada tabela para as mensagens da tela.
+  const NOME = { usinas: "usinas", ucs: "UCs", vinculos: "vínculos de UC com usina", usina_mes: "fechamentos", custos: "custos", custos_fixos: "custos fixos", nf_regras: "regras de NF/boleto", notas_fiscais: "notas e boletos", faturas: "faturas", creditos_lotes: "lotes de créditos", creditos_mov: "meses de créditos", perfis: "logins do portal", publicacoes: "relatórios publicados no portal" };
+  // Foto que não mudou não precisa ir duas vezes para o histórico (cada uma tem centenas de KB). A que mudou vai inteira.
+  function semImagensIguais(a, b) {
+    if (typeof a === "string" && a === b && a.length > 5000 && a.startsWith("data:")) return ["(imagem sem mudança)", "(imagem sem mudança)"];
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return [a, b];
+    const x = Array.isArray(a) ? [...a] : { ...a }, y = Array.isArray(b) ? [...b] : { ...b };
+    for (const k of Object.keys(x)) if (k in y) [x[k], y[k]] = semImagensIguais(x[k], y[k]);
+    return [x, y];
+  }
 
   class Base {
     constructor(sb) { this.sb = sb; this.usuario = "P3"; this.usuarioDoLogin = false; }
@@ -106,6 +117,7 @@
     }
 
     async audit(acao, tabela, id, resumo, antes, depois) {
+      if (antes && depois) [antes, depois] = semImagensIguais(antes, depois);
       res(await this.sb.from("auditoria").insert({ em: now(), acao, tabela: tabela || null, registro_id: id || null, resumo: resumo || null, antes: antes || null, depois: depois || null, usuario: this.usuario }));
     }
 
@@ -145,17 +157,26 @@
       const antes = await this.get(table, id);
       if (!antes) throw new Error("Registro não encontrado.");
       const deps = {
-        donos: [["usinas", "dono_id"]], clientes: [["ucs", "cliente_id"]],
-        usinas: [["vinculos", "usina_id"], ["usina_mes", "usina_id"], ["ucs", "usina_geradora_id"], ["custos", "usina_id"], ["custos_fixos", "usina_id"], ["nf_regras", "usina_id"], ["notas_fiscais", "usina_id"]],
+        donos: [["usinas", "dono_id"], ["creditos_lotes", "dono_id"], ["perfis", "dono_id"], ["publicacoes", "dono_id"]],
+        clientes: [["ucs", "cliente_id"], ["nf_regras", "cliente_id"], ["notas_fiscais", "cliente_id"], ["perfis", "cliente_id"], ["publicacoes", "cliente_id"]],
+        creditos_lotes: [["creditos_mov", "lote_id"]],
+        usinas: [["vinculos", "usina_id"], ["usina_mes", "usina_id"], ["ucs", "usina_geradora_id"], ["custos", "usina_id"], ["custos_fixos", "usina_id"], ["nf_regras", "usina_id"], ["notas_fiscais", "usina_id"], ["creditos_lotes", "usina_id"]],
         ucs: [["faturas", "uc_id"], ["vinculos", "uc_id"]]
       }[table] || [];
       for (const [t, c] of deps) {
-        const r = await this.sb.from(t).select("id", { count: "exact", head: true }).eq(c, id);
+        const r = await this.sb.from(t).select(t === "perfis" ? "user_id" : "id", { count: "exact", head: true }).eq(c, id);
         if (r.error) res(r);
-        if (r.count) throw new Error(`Não dá para excluir: há ${r.count} registro(s) em "${t}" ligados a este. Exclua ou mude esses antes.`);
+        if (r.count) throw new Error(`Não dá para excluir: ligado a este cadastro ainda há ${r.count} em ${NOME[t] || t}. Exclua ou mude antes.`);
+      }
+      // NF ou boleto que junta várias usinas guarda a lista delas em usina_ids.
+      if (table === "usinas") for (const t of ["nf_regras", "notas_fiscais"]) {
+        const n = res(await this.sb.from(t).select("id,usina_ids")).filter(x => (x.usina_ids || []).includes(id)).length;
+        if (n) throw new Error(`Não dá para excluir: ligado a este cadastro ainda há ${n} em ${NOME[t]}. Exclua ou mude antes.`);
       }
       res(await this.sb.from(table).delete().eq("id", id));
       await this.audit("excluir", table, id, resumo || await this.label(table, antes), antes, null);
+      // A proposta que virou esta obra volta a poder virar obra.
+      if (table === "obras") for (const p of res(await this.sb.from("propostas").select("id").eq("obra_id", id))) await this.update("propostas", p.id, { obra_id: null }, "Obra excluída: a proposta foi solta");
       return antes;
     }
 

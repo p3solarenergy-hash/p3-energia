@@ -13,7 +13,7 @@
   const CRUD = new Set(["donos", "clientes", "usinas", "ucs", "vinculos", "faturas", "usina_mes", "projecoes", "custos", "custos_fixos", "obras", "nf_regras", "notas_fiscais", "propostas", "tarefas", "agendas_google", "agenda_eventos", "laudos", "p3_contas", "creditos_lotes", "creditos_mov", "envios", "fechamento_marcas", "envios_vistos"]);
   const COPIAS = "copias", BUCKET = "p3", MANTER_COPIAS = 30, SEIS_HORAS = 6 * 3600 * 1000;
   const r2 = window.P3_MOTOR.r2;
-  const num = v => { const s = String(v).trim(); return Number(/,/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s); };
+  const num = v => window.P3_NUM.valor(v);
   const hoje = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
   // Tempo real: avisa a tela quando outra pessoa (ou a ponte do WhatsApp) muda uma tabela.
   // aoEstado recebe "ligado" ou "caido"; a função devolvida desliga o canal.
@@ -36,6 +36,8 @@
   // A gestão é só da P3. Dono e cliente vão para o portal; sem perfil, volta ao login.
   // (As regras do banco já bloqueiam os dados; isto só leva cada um para a tela certa.)
   sb.rpc("meu_perfil").then(r => {
+    // Falha de rede não é falta de acesso: fica na tela, e a carga da base mostra o erro com "tentar de novo".
+    if (r.error) { console.error("Perfil:", r.error.message); return; }
     const p = (r.data && r.data[0]) || null;
     if (p) base.definirUsuario(p.nome || p.email);
     if (!p) location.replace("login.html"); else if (p.papel !== "admin") location.replace("portal.html");
@@ -79,7 +81,7 @@
   // cobrar, nasce a conta a receber no Financeiro P3 (uma só: reabrir e concluir de novo não duplica).
   async function cobrarTarefa(t) {
     if (!t || t.status !== "concluida" || !(Number(t.cobrar_valor) > 0) || t.cobranca_id) return;
-    const d = new Date(Date.now() - 3 * 3600 * 1000); d.setUTCDate(d.getUTCDate() + (Number(t.cobrar_dias) || 7));
+    const d = new Date(Date.now() - 3 * 3600 * 1000); d.setUTCDate(d.getUTCDate() + (t.cobrar_dias == null ? 7 : Number(t.cobrar_dias) || 0));
     let origem = "";
     if (t.origem_tipo === "obra" && t.origem_id) { const o = await base.get("obras", t.origem_id).catch(() => null); if (o) origem = `Obra ${o.nome}`; }
     else if (t.origem_tipo && t.origem_id) { const o = await base.get(t.origem_tipo === "laudo" ? "laudos" : "propostas", t.origem_id).catch(() => null); if (o) origem = `${t.origem_tipo === "laudo" ? "Relatório técnico" : "Proposta"} ${o.numero || ""}`.trim(); }
@@ -165,7 +167,8 @@
       return base.upsertUsinaMes(usina_id, competencia, dados);
     }
     if (m === "POST" && p[0] === "custos" && p[1] === "gerar") {
-      const novos = F.gerarDoMes(await base.all("custos_fixos"), await base.all("custos"), corpo.competencia);
+      const novos = F.gerarDoMes(await base.all("custos_fixos"), await base.all("custos"), corpo.competencia)
+        .filter(c => !Array.isArray(corpo.usina_ids) || corpo.usina_ids.includes(c.usina_id)); // sem lista, lança de todas
       for (const c of novos) await base.insert("custos", c);
       return { criados: novos.length };
     }
@@ -289,8 +292,13 @@
       }
       if (m === "PUT" && id) {
         const b = { ...corpo };
-        if (t === "faturas" && (b.total != null || b.valor_creditos != null)) {
-          const cur = await base.get("faturas", id);
+        const cur = t === "faturas" ? await base.get("faturas", id) : null;
+        // Mudou a referência ou a UC: o mês de competência acompanha (referência + defasagem da UC).
+        if (cur && !b.competencia && ((b.referencia && b.referencia !== cur.referencia) || (b.uc_id && b.uc_id !== cur.uc_id))) {
+          const uc = await base.get("ucs", b.uc_id || cur.uc_id);
+          b.competencia = window.P3_MOTOR.addMonths(b.referencia || cur.referencia, (uc && uc.defasagem) || 0);
+        }
+        if (cur && (b.total != null || b.valor_creditos != null)) {
           b.sem_usina = r2(num(b.total != null ? b.total : cur.total) + num(b.valor_creditos != null ? b.valor_creditos : cur.valor_creditos));
         }
         const antes = t === "tarefas" ? await base.get(t, id) : null;
@@ -380,7 +388,8 @@
     const url = new URL(a.getAttribute("href"), location.href);
     if (url.pathname.startsWith("/api/relatorio/arquivo")) return window.P3_IMPRIMIR(url.searchParams.get("caminho"));
     const id = decodeURIComponent(url.pathname.split("/").pop());
-    const d = await servico.baixarDocumento(id);
+    let d;
+    try { d = await servico.baixarDocumento(id); } catch (err) { return window.P3 && window.P3.toast(`Não consegui abrir o PDF: ${err.message}`, "bad"); }
     if (!d) return window.P3 && window.P3.toast("PDF não encontrado.", "bad");
     const link = document.createElement("a");
     link.href = URL.createObjectURL(d.blob);

@@ -622,3 +622,14 @@ tr.grupo td { background: var(--panel-2); font-size: 13px; padding-top: 10px; }
   .ag-tag { font-size: 9px; }
 }
 @media (prefers-reduced-motion: reduce) { .ag-atrasado, .ag-acontecendo::after, .ag-em_breve, .ag-novo { animation: none; } }
+
+/* Ligações entre telas */
+.lk { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--brand-2) 45%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.lk:hover { color: var(--brand-2); text-decoration-color: currentColor; }
+a.kpi { display: block; color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
+a.kpi:hover { border-color: var(--brand-2); transform: translateY(-1px); }
+[data-go] { cursor: pointer; }
+a:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; border-radius: 4px; }
+/* Cartões lado a lado não ganham a margem de empilhar */
+.grid2 > .card + .card, .stack > .card + .card { margin-top: 0; }
+@media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi b { font-size: 18px; overflow-wrap: anywhere; } }
