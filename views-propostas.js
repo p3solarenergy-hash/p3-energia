@@ -1,4 +1,4 @@
-// Gerador de propostas comerciais da P3 Energy: carregador EV, energia solar e solar com bateria.
+// Gerador de propostas comerciais da P3 Energy: carregador EV, gestão de recarga, energia solar e solar com bateria.
 // Segue os modelos da P3 (Thiago Nunes / Multicampo / Roberto Daher para solar; Cacau Show / Hotel JK / Sanambi para EV),
 // sempre com a marca P3 Energy (nunca "P3 Recharge"). A proposta é um conjunto de páginas 16:9 que vira PDF pela impressão.
 (function () {
@@ -40,7 +40,7 @@
   const dataLonga = iso => { const [a, m, d] = String(iso || hoje()).split("-").map(Number); return `${d} de ${MESES[m - 1]} de ${a}`; };
   const mesAno = iso => { const [a, m] = String(iso || hoje()).split("-").map(Number); return `${MESES[m - 1]} ${a}`; };
 
-  const TIPOS = { solar: "Energia solar", bateria: "Bateria (com ou sem solar)", ev: "Carregador EV", manutencao: "Manutenção", analisador: "Analisador de energia" };
+  const TIPOS = { solar: "Energia solar", bateria: "Bateria (com ou sem solar)", ev: "Carregador EV", gestao: "Gestão de recarga", manutencao: "Manutenção", analisador: "Analisador de energia" };
   const STATUS = { rascunho: ["Rascunho", ""], enviada: ["Enviada", "info"], aceita: ["Aceita", "ok"], executada: ["Executada", "ok"], recusada: ["Recusada", "bad"] };
   const VENDEDORES = {
     eduardo: { nome: "Eduardo Berger Prochet", tel: "(43) 98861-7800", email: "eduardo@p3energy.com.br" },
@@ -90,6 +90,15 @@
       resp_p3: "Fornecimento e instalação dos carregadores\nQuadro dedicado, proteção e botoeiras de emergência\nInfraestrutura elétrica a partir do ponto de espera\nConfiguração, testes e comissionamento\nManutenção preventiva P3",
       resp_cliente: "Disponibilizar o ponto de espera para conexão\nLiberar a área para execução da instalação\nFornecimento de internet"
     }
+  };
+  // Gestão de recarga: carregadores que já são do cliente, operados pela P3 por uma taxa única sobre o faturamento.
+  // Não tem investimento; a taxa cobre a plataforma, as notas fiscais, os custos de transação e a gestão.
+  PADRAO.gestao = {
+    taxa_pct: 20, qtd: 0, exemplo: 1000, objetivo: "",
+    inclusos: "Plataforma de recarga: contratada e paga pela P3\nNotas fiscais: emissão feita pela própria plataforma\nCustos de transação: taxas dos pagamentos feitos pelos motoristas\nGestão da P3: operação, acompanhamento, suporte e relatórios",
+    exclusos: "Energia elétrica consumida pelos carregadores\nImpostos sobre o faturamento da recarga\nInternet no local\nPeças, reparos e manutenção dos carregadores",
+    resp_p3: "Contratação e pagamento da plataforma de recarga\nConfiguração dos carregadores e da cobrança na plataforma\nEmissão das notas fiscais por meio da plataforma\nAcompanhamento da operação e suporte\nRelatório mensal de uso e faturamento",
+    resp_cliente: "Manter os carregadores energizados e com internet\nManter as vagas livres para a recarga\nDefinir com a P3 o preço cobrado do motorista\nAvisar a P3 sobre qualquer problema no local"
   };
   // Manutenção (O&M) pela planilha "CONTROLE O & M": preventiva, monitoramento, limpeza e visita técnica avulsas.
   PADRAO.manutencao = {
@@ -515,6 +524,11 @@
     const software = r2(qtd * n(d.software_mensal)), manut = r2(qtd * n(d.manutencao_mensal));
     return { qtd, investimento, software, manut, fixoCom: r2(software + manut), fixoSem: software };
   }
+  // Gestão de recarga: a taxa da P3 sai do faturamento e o restante fica com o cliente. Sem investimento.
+  function calcGestao(d) {
+    const taxa = Math.min(100, Math.max(0, n(d.taxa_pct))), exemplo = Math.max(0, n(d.exemplo)), taxaEx = r2(exemplo * taxa / 100);
+    return { taxa, cliente: r2(100 - taxa), exemplo, taxaEx, clienteEx: r2(exemplo - taxaEx), qtd: Math.max(0, n(d.qtd)), investimento: 0 };
+  }
   // Manutenção, igual à planilha CONTROLE O & M:
   //  custo preventiva = limpeza (R$ 10/8/6 por módulo até 50/200/acima) + visita (km × 2 + R$ 100) + preventiva por faixa de módulos;
   //  preço 3× = custo + 6% fiscal, + 60%, em 3 parcelas (arredondadas a R$ 5); plano à vista = custo + 50%;
@@ -584,7 +598,7 @@
     const custoTotal = r2(linhas.reduce((s, l) => s + l.custo, 0) + imposto); // custos + imposto sobre a venda
     return { custoDia, diariaCalc, tab, porEquip, eqs, un, qtd, dias, visitas, visitasAuto, visitaCusto, visitaPreco, horasRel, linhas, investimento, custoTotal, imposto, lucro: r2(investimento - custoTotal) };
   }
-  const calc = p => p.tipo === "ev" ? calcEv(dadosDe(p)) : p.tipo === "manutencao" ? calcManut(dadosDe(p)) : p.tipo === "analisador" ? calcAnalisador(dadosDe(p)) : soBateria(p) ? calcSoBateria(dadosDe(p)) : calcSolar(dadosDe(p), p.tipo);
+  const calc = p => p.tipo === "ev" ? calcEv(dadosDe(p)) : p.tipo === "gestao" ? calcGestao(dadosDe(p)) : p.tipo === "manutencao" ? calcManut(dadosDe(p)) : p.tipo === "analisador" ? calcAnalisador(dadosDe(p)) : soBateria(p) ? calcSoBateria(dadosDe(p)) : calcSolar(dadosDe(p), p.tipo);
 
   // ───────── a proposta (HTML das páginas) ─────────
   const LOGO = (cor1, cor2) => `<svg class="logo" viewBox="129 169 1743 757" role="img" aria-label="P3 Energy"><path fill="${cor1}" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path fill="${cor2}" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect fill="${cor2}" x="1061" y="461" width="636" height="162"/><text fill="${cor1}" x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg>`;
@@ -623,7 +637,7 @@
 
   function montar(p) {
     const d = dadosDe(p), c = calc(p), v = VENDEDORES[d.vendedor] || VENDEDORES.eduardo;
-    const paginas = p.tipo === "ev" ? paginasEv(p, d, c, v) : p.tipo === "manutencao" ? paginasManut(p, d, c, v) : p.tipo === "analisador" ? paginasAnalisador(p, d, c, v) : paginasSolar(p, d, c, v);
+    const paginas = p.tipo === "ev" ? paginasEv(p, d, c, v) : p.tipo === "gestao" ? paginasGestao(p, d, c, v) : p.tipo === "manutencao" ? paginasManut(p, d, c, v) : p.tipo === "analisador" ? paginasAnalisador(p, d, c, v) : paginasSolar(p, d, c, v);
     const total = String(paginas.length).padStart(2, "0");
     const corpo = paginas.map((pg, i) => pg.replace("{{PG}}", `${String(i + 1).padStart(2, "0")} / ${total}`)).join("");
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Proposta ${esc(p.numero || "")} ${esc(d.cliente || "")}</title><style>${CSS}</style></head><body>${corpo}</body></html>`;
@@ -907,6 +921,39 @@
     return pgs;
   }
 
+  // "Título: detalhe" em cada linha (o detalhe é opcional).
+  const comDetalhe = s => linhas(s).map(l => { const i = l.indexOf(":"); return i > 0 ? [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^./, x => x.toUpperCase())] : [l, ""]; });
+  function paginasGestao(p, d, c, v) {
+    const pct = x => `${numx(x)}%`, cli = d.cliente || "Cliente", itens = comDetalhe(d.inclusos), fora = linhas(d.exclusos), pgs = [];
+    pgs.push(capa(p, d, "Gestão<br>de recarga", `Operação dos carregadores de veículos elétricos${d.cidade ? ` · ${d.cidade}` : ""}`,
+      [[pct(c.taxa), "taxa única sobre o faturamento"], [pct(c.cliente), "do faturamento fica com o cliente"], ...(c.qtd ? [[num(c.qtd), c.qtd > 1 ? "carregadores" : "carregador"]] : [])]));
+    pgs.push(empresa(d));
+    const obj = linhas(d.objetivo);
+    pgs.push(`<section class="slide dark">${topo("O que está incluso", `Tudo dentro de uma taxa de ${pct(c.taxa)}`, true)}
+      ${(obj.length ? obj : [`A P3 assume a operação da recarga: contrata a plataforma, cuida da cobrança e acompanha o dia a dia. O cliente não contrata nem paga nada disso à parte.`]).map(l => `<p style="max-width:1080px">${esc(l)}</p>`).join("")}
+      <div class="grid g2" style="margin-top:26px">${itens.map(([t, x]) => `<div class="card"><h3 style="color:var(--lim);${x ? "" : "margin:0"}">${esc(t)}</h3>${esc(x)}</div>`).join("")}</div>${pe(d)}</section>`);
+    pgs.push(`<section class="slide">${topo("Valores", "Como o faturamento se divide")}
+      <div style="display:flex;height:120px;border-radius:8px;overflow:hidden;margin-bottom:30px">
+        ${c.taxa ? `<div style="flex:${c.taxa} 0 190px;background:var(--lim);color:var(--esc);padding:20px 24px"><b style="font-size:40px;line-height:1;display:block">${pct(c.taxa)}</b><span style="font-size:17px">P3 Energy</span></div>` : ""}
+        ${c.cliente ? `<div style="flex:${c.cliente} 0 190px;background:var(--esc);color:#fff;padding:20px 24px"><b style="font-size:40px;line-height:1;display:block">${pct(c.cliente)}</b><span style="font-size:17px">${esc(cli)}</span></div>` : ""}
+      </div>
+      <div class="grid g2" style="gap:44px">
+        <div>${c.exemplo ? `<h3>Exemplo: ${brl(c.exemplo)} em recargas</h3><table><tbody>
+          <tr><td>Faturamento das recargas</td><td class="n">${brl(c.exemplo)}</td></tr>
+          <tr><td>Taxa de gestão da P3 (${pct(c.taxa)})${itens.length ? `<small>${itens.map(([t]) => esc(t)).join(" · ")}</small>` : ""}</td><td class="n">− ${brl(c.taxaEx)}</td></tr>
+          <tr class="tot"><td>Fica com o cliente</td><td class="n">${brl(c.clienteEx)}</td></tr></tbody></table>
+          <p class="nota">Valores ilustrativos, não são projeção de faturamento.${fora.length ? " A parte do cliente é antes dos itens não inclusos." : ""}</p>` : `<p>A taxa é calculada sobre o faturamento das recargas. Sem recarga, não há cobrança.</p>`}</div>
+        <div>${fora.length ? `<h3>Não incluso na taxa</h3><ul class="lista x">${fora.map(l => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}</div>
+      </div>${pe(d)}</section>`);
+    pgs.push(`<section class="slide">${topo("Responsabilidades", "Quem cuida do quê")}
+      <div class="grid g2" style="gap:44px">
+        <div class="card"><h3 style="color:var(--ver)">P3 Energy</h3><ul class="lista">${linhas(d.resp_p3).map(l => `<li>${esc(l)}</li>`).join("")}</ul></div>
+        <div class="card"><h3 style="color:var(--ver)">${esc(cli)}</h3><ul class="lista">${linhas(d.resp_cliente).map(l => `<li>${esc(l)}</li>`).join("")}</ul></div>
+      </div>${pe(d)}</section>`);
+    pgs.push(contato(d, v, ["Aprovação da proposta", "Assinatura do contrato de gestão", "Contratação da plataforma e configuração dos carregadores", "Início da operação, com cobrança e nota fiscal pela plataforma"], "Uma taxa só, com a operação da recarga por conta da P3."));
+    return pgs;
+  }
+
   // Formas de pagamento da preventiva: o à vista sempre aparece; o parcelado em 3× (padrão) e/ou 12×.
   function formasManut(d, c) {
     const f = [{ rot: "À vista", valor: brl(c.avista), sub: "pagamento único", texto: brl(c.avista) }];
@@ -1079,6 +1126,12 @@
       msg.push("", `*Investimento*`, `• ${brl(c.investimento)} na implantação`);
       { const fp = formasPagamento(p, d, c); if (fp.separado || fp.junto.parcelas.length) msg.push(...[...(fp.separado ? fp.grupos : []), ...(fp.mostrarJunto ? [fp.junto] : [])].map(g => `• ${textoForma(g)}`)); }
       if (linhas(d.pagamento).length) msg.push(...linhas(d.pagamento).map(x => `• ${x}`));
+    } else if (p.tipo === "gestao") {
+      msg.push(`Segue em anexo a proposta${nr} de gestão dos carregadores de veículos elétricos${para} ⚡`, "",
+        `*Taxa única de ${numx(c.taxa)}% sobre o faturamento, com tudo isto incluso*`, ...linhas(d.inclusos).map(x => `• ${x}`), "",
+        `*Como fica*`, `• ${numx(c.cliente)}% do faturamento fica com o cliente`,
+        ...(c.exemplo ? [`• Exemplo: a cada ${brl(c.exemplo)} em recargas, ${brl(c.clienteEx)} para o cliente e ${brl(c.taxaEx)} de taxa`] : []));
+      if (linhas(d.exclusos).length) msg.push("", `Não incluso: ${linhas(d.exclusos).map(x => x.charAt(0).toLowerCase() + x.slice(1)).join("; ")}.`);
     } else if (p.tipo === "manutencao") {
       msg.push(`Segue em anexo a proposta${nr} de manutenção${para}, para o sistema de ${numx(c.kwp)} kWp (${Math.round(c.mod)} módulos) 🔧`, "");
       if (d.srv_preventiva) {
@@ -1143,16 +1196,16 @@
     main.innerHTML = `<div class="loading">Carregando as propostas…</div>`;
     const ainda = window.P3.vez();
     let lista;
-    try { lista = await leve("propostas", "id,numero,tipo,cliente,cidade,status,valor_total,obra_id,criado_em,data:dados->>data,validade_dias:dados->>validade_dias"); }
+    try { lista = await leve("propostas", "id,numero,tipo,cliente,cidade,status,valor_total,obra_id,criado_em,data:dados->>data,validade_dias:dados->>validade_dias,taxa_pct:dados->>taxa_pct"); }
     catch (e) { if (ainda()) main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
     if (!ainda()) return;
-    lista = lista.map(p => { const d = p.dados || {}; return { ...p, data: p.data || d.data || "", validade_dias: p.validade_dias ?? d.validade_dias }; })
+    lista = lista.map(p => { const d = p.dados || {}; return { ...p, data: p.data || d.data || "", validade_dias: p.validade_dias ?? d.validade_dias, taxa_pct: p.taxa_pct ?? d.taxa_pct }; })
       .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
     lista.forEach(p => { p.venceu = vencida(p); });
     const soma = s => lista.filter(p => p.status === s).reduce((t, p) => t + n(p.valor_total), 0), conta = s => lista.filter(p => p.status === s).length;
     const vencidas = lista.filter(p => p.venceu).length;
     main.innerHTML = `
-      <div class="head"><div><p class="kicker">Comercial</p><h1>Propostas</h1><p>Proposta da P3 Energy para carregador EV, energia solar, solar com bateria, manutenção ou análise de energia (aluguel do analisador), com os cálculos prontos e o PDF no padrão da P3.</p></div>
+      <div class="head"><div><p class="kicker">Comercial</p><h1>Propostas</h1><p>Proposta da P3 Energy para carregador EV, gestão de recarga, energia solar, solar com bateria, manutenção ou análise de energia (aluguel do analisador), com os cálculos prontos e o PDF no padrão da P3.</p></div>
         <div class="actions">${Object.entries(TIPOS).map(([k, l]) => `<a class="btn ${k === "solar" ? "primary" : ""}" href="#/propostas/nova/${k}">+ ${esc(l)}</a>`).join("")}</div></div>
       <div class="kpis">${window.P3.kpi("Propostas", String(lista.length), `${conta("enviada")} enviada(s) aguardando`, "lead")}${window.P3.kpi("Em negociação", brl(soma("enviada")), vencidas ? `${vencidas} com a validade vencida` : "enviadas")}${window.P3.kpi("Aceitas", brl(soma("aceita")), `${conta("aceita")} proposta(s)`)}</div>
       <div class="ob-filtros" style="margin-top:16px">
@@ -1161,7 +1214,7 @@
         <input id="prBusca" type="search" placeholder="Buscar cliente, número ou cidade…" aria-label="Buscar proposta" value="${esc(filtro.busca)}">
       </div>
       <div class="table-wrap"><table><thead><tr><th>Nº</th><th>Cliente</th><th>Tipo</th><th>Cidade</th><th>Data</th><th class="n">Valor</th><th>Situação</th><th></th></tr></thead><tbody id="prLinhas"></tbody></table></div>`;
-    const linha = p => { const [l, k] = STATUS[p.status] || [p.status, ""]; return `<tr class="clickable" data-go="${window.P3.rota("propostas", p.id)}"><td style="white-space:nowrap">${esc(p.numero || "—")}</td><td><b>${esc(p.cliente || "(sem nome)")}</b></td><td>${esc(TIPOS[p.tipo])}</td><td>${esc(p.cidade || "")}</td><td>${fmt.data(p.data)}${p.venceu ? `<small class="neg">venceu em ${fmt.data(p.venceu)}</small>` : ""}</td><td class="n">${brl(p.valor_total)}</td>
+    const linha = p => { const [l, k] = STATUS[p.status] || [p.status, ""]; return `<tr class="clickable" data-go="${window.P3.rota("propostas", p.id)}"><td style="white-space:nowrap">${esc(p.numero || "—")}</td><td><b>${esc(p.cliente || "(sem nome)")}</b></td><td>${esc(TIPOS[p.tipo])}</td><td>${esc(p.cidade || "")}</td><td>${fmt.data(p.data)}${p.venceu ? `<small class="neg">venceu em ${fmt.data(p.venceu)}</small>` : ""}</td><td class="n">${p.tipo === "gestao" ? `${numx(p.taxa_pct)}% do faturamento` : brl(p.valor_total)}</td>
       <td>${window.P3.badge(l, k)}${p.venceu ? " " + window.P3.badge("Vencida", "bad") : ""}${p.obra_id ? ` ${window.P3.ver.obra(p.obra_id, "Ver a obra")}` : ""}</td><td class="right"><button type="button" class="btn ghost sm" data-agendar="${esc(p.id)}">Agendar</button></td></tr>`; };
     // Só as linhas são refeitas a cada filtro: quem está digitando na busca não perde o lugar.
     const mostrar = () => {
@@ -1192,7 +1245,7 @@
     if (id === "nova") {
       if (!TIPOS[tipoNovo]) return window.P3.go("#/propostas");
       p = { tipo: tipoNovo, status: "rascunho", dados: novaDados(tipoNovo) };
-      if (!["ev", "manutencao", "analisador"].includes(tipoNovo)) Object.assign(p.dados, { simultaneidade: 30, fator_kwh_kwp: GER_PADRAO.telhado, eco_v2: true, ano_inicio: new Date().getFullYear() });
+      if (!["ev", "gestao", "manutencao", "analisador"].includes(tipoNovo)) Object.assign(p.dados, { simultaneidade: 30, fator_kwh_kwp: GER_PADRAO.telhado, eco_v2: true, ano_inicio: new Date().getFullYear() });
     } else {
       main.innerHTML = `<div class="loading">Abrindo a proposta…</div>`;
       try { p = await api(`propostas/${encodeURIComponent(id)}`); } catch (e) { if (ainda()) main.innerHTML = `<div class="note bad">${esc(e.message)} <a href="#/propostas">Voltar às propostas</a></div>`; return; }
@@ -1204,7 +1257,7 @@
     window.P3.guardar(() => sujo || gravando);
     // Nestes, ponto sozinho é casa decimal ("0.875"); nos demais (R$, kWh, quantidades), "1.500" é mil e quinhentos.
     const MEDIDAS = new Set(["kwp", "potencia_kw", "carga_critica_kw", "fio_b_parcela", "demanda_kw", "bat_kwh", "fator_kwh_kwp", "c_margem_kwp", "tarifa_kwh", "fio_b_kwh", "tar_demanda", "tar_fp", "tar_p", "fio_fp", "fio_p", "te_fp", "te_p", "km_custo",
-      "fio_b_pct", "simultaneidade", "icms_pct", "pis_cofins_pct", "juros_parcela", "juros_equip", "juros_bat", "juros_impl", "reajuste", "degradacao", "c_imp_total", "c_imp_servico", "fiscal_pct", "markup_3x", "markup_anual", "markup_avulso", "markup_servico", "margem_aluguel", "desc_semana", "desc_mes"]);
+      "fio_b_pct", "simultaneidade", "icms_pct", "pis_cofins_pct", "juros_parcela", "juros_equip", "juros_bat", "juros_impl", "reajuste", "degradacao", "c_imp_total", "c_imp_servico", "fiscal_pct", "markup_3x", "markup_anual", "markup_avulso", "markup_servico", "margem_aluguel", "desc_semana", "desc_mes", "taxa_pct"]);
     const campo = (k, rot, tipo = "text", extra = "") => {
       if (tipo === "area") return `<label class="f wide">${rot}<textarea data-k="${k}" rows="${extra || 3}">${esc(d[k] ?? "")}</textarea></label>`;
       if (tipo === "check") return `<label class="f pr-check"><span><input type="checkbox" data-k="${k}" ${d[k] ? "checked" : ""}> ${rot}</span></label>`;
@@ -1325,13 +1378,19 @@
         ${campo("variaveis", "Custos variáveis (um por linha)", "area", 2)}${campo("pagamento", "Condições de pagamento (uma por linha)", "area", 3)}${campo("pag_separado", "Pagamento separado por linha (à vista ou parcelado)", "check")}${campo("pag_junto", "Mostrar também o investimento total", "check")}<p class="muted wide" style="margin:4px 0 0;font-size:12px;font-weight:600">Investimento total</p>${campo("avista", "À vista (R$) — vazio = valor total", "num")}${campo("parcelas", "Parcelas (ex.: 3, 6, 12) — vazio = sem parcelado")}${campo("juros_parcela", "Acréscimo no parcelado (%)", "num")}`)
       + bloco("Responsabilidades", `${campo("resp_p3", "P3 Energy (uma por linha)", "area", 5)}${campo("resp_cliente", "Cliente (uma por linha)", "area", 4)}`, false);
 
+    const gestao = () => bloco("Taxa e serviços", `
+        ${campo("taxa_pct", "Taxa de gestão (% do faturamento)", "num")}${campo("qtd", "Carregadores do cliente (0 = não mostra)", "num")}${campo("exemplo", "Faturamento do exemplo (R$) (0 = não mostra)", "num")}
+        ${campo("objetivo", "Apresentação (vazio = texto automático)", "area", 3)}
+        ${campo("inclusos", "Incluso na taxa (um por linha, no formato Título: detalhe)", "area", 5)}${campo("exclusos", "Não incluso na taxa (um por linha)", "area", 4)}`)
+      + bloco("Responsabilidades", `${campo("resp_p3", "P3 Energy (uma por linha)", "area", 5)}${campo("resp_cliente", "Cliente (uma por linha)", "area", 4)}`, false);
+
     main.innerHTML = `
       <div class="head"><div><p class="kicker"><a href="#/propostas">Propostas</a> · ${esc(TIPOS[p.tipo])}</p><h1>${esc(p.numero || "Nova proposta")}</h1><p id="prResumo"></p></div>
         <div class="actions"><select id="prStatus" aria-label="Situação">${opts(Object.entries(STATUS).map(([k, [l]]) => [k, l]), p.status)}</select>
           <button class="btn" id="prWhatsBtn">Texto p/ WhatsApp</button><button class="btn" id="prPdf">Gerar PDF</button><button class="btn primary" id="prSalvar">Salvar</button></div></div>
       <div class="pr-ed">
-        <div class="pr-form">${comum}${p.tipo === "ev" ? ev() : p.tipo === "manutencao" ? manut() : p.tipo === "analisador" ? analisador() : solar()}
-          <div class="pr-acoes">${p.id && p.status === "aceita" && !p.obra_id ? `<button class="btn" id="prObra">Virar obra</button>` : ""}${p.obra_id ? `<a class="btn" href="${window.P3.rota("obras", p.obra_id)}">Abrir a obra</a>` : ""}${p.id && p.tipo !== "analisador" && ["aceita", "executada"].includes(p.status) ? `<a class="btn" href="#/laudos/proposta/${encodeURIComponent(p.id)}">Relatório técnico</a>` : ""}${p.id ? `<button class="btn ghost" id="prCopia">Duplicar</button><button class="btn ghost danger" id="prExcluir">Excluir</button>` : ""}</div></div>
+        <div class="pr-form">${comum}${p.tipo === "ev" ? ev() : p.tipo === "gestao" ? gestao() : p.tipo === "manutencao" ? manut() : p.tipo === "analisador" ? analisador() : solar()}
+          <div class="pr-acoes">${p.id && p.tipo !== "gestao" && p.status === "aceita" && !p.obra_id ? `<button class="btn" id="prObra">Virar obra</button>` : ""}${p.obra_id ? `<a class="btn" href="${window.P3.rota("obras", p.obra_id)}">Abrir a obra</a>` : ""}${p.id && !["analisador", "gestao"].includes(p.tipo) && ["aceita", "executada"].includes(p.status) ? `<a class="btn" href="#/laudos/proposta/${encodeURIComponent(p.id)}">Relatório técnico</a>` : ""}${p.id ? `<button class="btn ghost" id="prCopia">Duplicar</button><button class="btn ghost danger" id="prExcluir">Excluir</button>` : ""}</div></div>
         <div class="pr-prev"><iframe id="prFrame" title="Prévia da proposta"></iframe></div>
       </div>`;
 
@@ -1359,7 +1418,9 @@
           `Visita: custo ${brl(c.visitaCusto)} → ${brl(c.visitaPreco)} cada · ${num(c.visitas)} visita(s)${d.visitas === "" || d.visitas == null ? " (automático)" : ""}. Relatório: ${numx(c.horasRel)} h.`,
           `Proposta: ${brl(c.investimento)} · imposto ${brl(c.imposto)} · custos ${brl(r2(c.custoTotal - c.imposto))} · lucro ${brl(c.lucro)}${c.investimento ? ` (${num(c.lucro / c.investimento * 100, 1)}%)` : ""}.`
         ].join("\n");
-        $("#prResumo", main).textContent = p.tipo === "analisador"
+        $("#prResumo", main).textContent = p.tipo === "gestao"
+          ? `${d.cliente || "Cliente"} · taxa de ${numx(c.taxa)}% do faturamento · ${numx(c.cliente)}% fica com o cliente`
+          : p.tipo === "analisador"
           ? `${d.cliente || "Cliente"} · ${c.porEquip ? `${c.eqs.length} equipamento(s), ${unTxt(c.dias, "dia")}` : unTxt(c.qtd, c.un)} · ${brl(c.investimento)} · lucro ${brl(c.lucro)}`
           : p.tipo === "manutencao"
           ? `${d.cliente || "Cliente"} · ${numx(c.kwp)} kWp · ${Math.round(c.mod)} módulos · ${c.linhas.map(l => l.nome.split(" (")[0]).join(" + ") || "nenhum serviço"} · ${brl(c.investimento)} · lucro ${brl(c.lucro)}`
@@ -1392,7 +1453,7 @@
     const NUMS = new Set(["validade_dias", "consumo_kwh", "conta_atual", "fio_b_pct", "qtd_modulos", "modulo_w", "fator_kwh_kwp", "valor_equip", "valor_impl", "juros_parcela", "reajuste", "degradacao", "anos", "bat_qtd", "bat_kwh", "carga_critica_kw", "valor_bateria", "valor_impl_bat", "qtd", "potencia_kw", "software_mensal", "manutencao_mensal",
       "c_km", "c_viagens_eng", "c_viagens_equipe", "c_pessoas", "c_dias", "c_margem_kwp", "c_imp_total", "c_imp_servico", "c_kit", "c_bateria", "c_estrutura", "c_transformador", "c_padrao", "c_descarregamento", "c_conexao", "c_comissao", "c_terrenista",
       "kwp", "km", "beneficiarias", "simultaneidade", "icms_pct", "pis_cofins_pct", "fio_b_parcela", "ilum_publica", "ano_inicio", "demanda_kw", "consumo_fp", "consumo_p", "juros_equip", "juros_bat", "juros_impl", "garantia_meses", "fiscal_pct", "markup_3x", "markup_anual", "markup_avulso", "tarifa_kwh",
-      "periodo_qtd", "preco_ponto", "horas_relatorio", "horas_rel_equip", "valor_hora", "art_valor", "valor_equip", "vida_anos", "dias_ano", "margem_aluguel", "desc_semana", "desc_mes", "km_custo", "custo_hora", "horas_visita", "markup_servico"]);
+      "periodo_qtd", "preco_ponto", "horas_relatorio", "horas_rel_equip", "valor_hora", "art_valor", "valor_equip", "vida_anos", "dias_ano", "margem_aluguel", "desc_semana", "desc_mes", "km_custo", "custo_hora", "horas_visita", "markup_servico", "taxa_pct", "exemplo"]);
     const OPCIONAL = new Set(["tarifa_kwh", "fio_b_kwh", "tar_demanda", "tar_fp", "tar_p", "fio_fp", "fio_p", "te_fp", "te_p", "avista", "custo_com_solar", "modulos", "avista_equip", "avista_bat", "avista_impl", "preco_dia", "preco_semana", "preco_mes", "visitas", "reposicao"]);
     $$("[data-k]", main).forEach(el => {
       el.oninput = el.onchange = () => {

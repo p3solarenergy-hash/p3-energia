@@ -69,6 +69,14 @@ test("proposta enviada vence depois da validade", () => {
   assert.equal(PR.vencida(p, "2026-12-16"), ""); assert.equal(PR.vencida(p, "2026-12-17"), "2026-12-16");
   assert.equal(PR.vencida({ ...p, status: "aceita" }, "2027-01-01"), ""); assert.equal(PR.vencida({ status: "enviada" }, "2027-01-01"), "");
 });
+test("gestão de recarga: a taxa e a parte do cliente somam o faturamento", () => {
+  const p = { tipo: "gestao", dados: { cliente: "Hotel Teste", taxa_pct: 20, exemplo: 1234.56, data: "2026-12-21" } }, c = PR.calc(p);
+  assert.equal(c.taxaEx, 246.91); assert.equal(c.clienteEx, 987.65); assert.equal(c.cliente, 80); assert.equal(c.investimento, 0);
+  const html = PR.montar(p), zap = PR.textoWhats(p);
+  assert.ok(html.includes("taxa de 20%") && html.includes("Hotel Teste")); assert.ok(!/undefined|NaN|\{\{PG\}\}/.test(html + zap));
+  assert.ok(zap.includes("Taxa única de 20%"));
+  assert.equal(PR.calc({ tipo: "gestao", dados: { taxa_pct: 130 } }).cliente, 0);
+});
 test("número repetido: quem gravou depois troca o seu", async () => {
   const ano = new Date().getFullYear(), base = [{ id: "z1", numero: `P3-${ano}-001`, criado_em: "2026-01-01" }];
   let corrida = true;
