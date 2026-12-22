@@ -9,6 +9,8 @@
 })(typeof self !== "undefined" ? self : this, function (motor) {
   "use strict";
 
+  const FALHA_DE_LANCAMENTO = /^(Não consegui guardar o PDF|Já existe fatura desta UC|O PDF lido não está mais|Escolha a UC|Dados da fatura ausentes)/;
+
   function conferir(db, hoje) {
     const achados = [];
     const add = (gravidade, area, texto, ref) => achados.push({ gravidade, area, texto, ...(ref || {}) });
@@ -36,7 +38,8 @@
     // Faturas
     for (const f of db.faturas || []) {
       const avisos = Array.isArray(f.avisos) ? f.avisos : [];
-      for (const a of avisos) add(/somam|Não consegui/.test(a) ? "erro" : "atencao", "fatura", `${nomeUc(f.uc_id)} · ${motor.monthLabel(f.referencia)}: ${a}`, { fatura_id: f.id, competencia: f.competencia });
+      // Aviso de lançamento que falhou e depois deu certo ficou guardado em faturas antigas: não é problema da fatura.
+      for (const a of avisos) if (!FALHA_DE_LANCAMENTO.test(a)) add(/somam|Não consegui/.test(a) ? "erro" : "atencao", "fatura", `${nomeUc(f.uc_id)} · ${motor.monthLabel(f.referencia)}: ${a}`, { fatura_id: f.id, competencia: f.competencia });
       if (f.origem !== "pdf") add("info", "fatura", `${nomeUc(f.uc_id)} · ${motor.monthLabel(f.referencia)}: lançada sem PDF (${f.origem}). Suba o PDF para confirmar os números.`, { fatura_id: f.id, competencia: f.competencia });
       if (Number(f.compensado_kwh) > Number(f.consumo_kwh) && Number(f.consumo_kwh) > 0) add("atencao", "fatura", `${nomeUc(f.uc_id)} · ${motor.monthLabel(f.referencia)}: compensou mais kWh do que consumiu.`, { fatura_id: f.id });
       if (f.saldo_creditos_kwh != null && Number(f.consumo_kwh) > 0 && Number(f.saldo_creditos_kwh) > 2 * Number(f.consumo_kwh)) add("info", "creditos", `${nomeUc(f.uc_id)} · ${motor.monthLabel(f.referencia)}: saldo de ${Math.round(f.saldo_creditos_kwh)} kWh parado (mais de 2 meses de consumo). Vale rever o rateio.`, { fatura_id: f.id });

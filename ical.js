@@ -3,7 +3,7 @@
 
   Horário com "Z" (UTC) vira Brasília por conta explícita (-03:00; o Brasil não tem horário de verão desde 2019),
   nunca pelo fuso do aparelho. Horário com TZID ou sem fuso é tomado como já sendo de Brasília. Dia inteiro tem hora null.
-  Repetições (diário, semanal com dias da semana, mensal, anual), EXDATE, RECURRENCE-ID e STATUS:CANCELLED são tratados.
+  Repetições (diário, semanal com dias da semana, mensal por dia ou por semana, anual), EXDATE, RECURRENCE-ID e STATUS:CANCELLED são tratados.
   Todas as contas de data usam UTC, então o resultado não depende do fuso da máquina.
 */
 (function (root, factory) {
@@ -28,11 +28,14 @@
 
   function lerIcs(ics) {
     const linhas = String(ics).replace(/\r?\n[ \t]/g, "").split(/\r?\n/);
-    const out = []; let ev = null;
+    const out = []; let ev = null, dentro = 0; // dentro: blocos dentro do evento (alarme), que não são do evento
     for (const l of linhas) {
-      if (l === "BEGIN:VEVENT") { ev = { exdate: [] }; continue; }
+      if (l === "BEGIN:VEVENT") { ev = { exdate: [] }; dentro = 0; continue; }
       if (l === "END:VEVENT") { if (ev) out.push(ev); ev = null; continue; }
       if (!ev) continue;
+      if (l.startsWith("BEGIN:")) { dentro++; continue; }
+      if (l.startsWith("END:")) { dentro = Math.max(0, dentro - 1); continue; }
+      if (dentro) continue;
       const i = l.indexOf(":"); if (i < 0) continue;
       const nome = l.slice(0, i).split(";")[0], val = l.slice(i + 1);
       if (nome === "EXDATE") val.split(",").forEach(v => { const d = dataIcs(v); if (d) ev.exdate.push(d.dia); });
@@ -50,37 +53,46 @@
   }
 
   const DIAS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+  const entre = (a, b) => Math.round((paraData(b) - paraData(a)) / 864e5);
+  // Dias do mês (de "base", dia 1) em que uma regra mensal ou anual cai, em ordem.
+  function diasDoMes(r, base, diaInicio) {
+    const ultimo = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + 1, 0, 12)).getUTCDate();
+    // Ex.: 2TU = segunda terça do mês; -1FR = última sexta.
+    const semanas = String(r.BYDAY || "").split(",").map(x => x.match(/^([+-]?\d)(MO|TU|WE|TH|FR|SA|SU)$/)).filter(Boolean);
+    const porDia = String(r.BYMONTHDAY || "").split(",").map(Number).filter(Boolean);
+    const lst = semanas.length ? semanas.map(([, n, dia]) => {
+      const wd = DIAS.indexOf(dia), nth = Number(n), primeiro = 1 + ((wd - base.getUTCDay() + 7) % 7);
+      return nth > 0 ? primeiro + (nth - 1) * 7 : primeiro + (Math.floor((ultimo - primeiro) / 7) + 1 + nth) * 7;
+    }) : porDia.length ? porDia.map(d => d > 0 ? d : ultimo + 1 + d) : [diaInicio];
+    return [...new Set(lst)].filter(d => d >= 1 && d <= ultimo).sort((a, b) => a - b);
+  }
   // Datas (AAAA-MM-DD) em que o evento acontece entre "de" e "ate".
   function ocorrencias(ev, de, ate) {
     const ini = ev.inicio.dia, r = ev.rrule;
     if (!r) return ini >= de && ini <= ate ? [ini] : [];
     const passo = Math.max(1, Number(r.INTERVAL) || 1), limite = Number(r.COUNT) || Infinity;
+    // Sem COUNT não é preciso contar desde o começo: pula direto para perto da janela.
+    const pular = dias => (limite === Infinity && ini < de ? Math.max(0, Math.floor(entre(ini, de) / dias) - 1) : 0);
     const ateRegra = r.UNTIL ? dataIcs(r.UNTIL).dia : "9999-12-31";
     const fim = ateRegra < ate ? ateRegra : ate;
     const d0 = paraData(ini), out = [];
     let n = 0;
     const conta = dia => { if (dia < ini || dia > ateRegra) return true; n++; if (n > limite) return false; if (dia >= de && dia <= fim) out.push(dia); return true; };
     if (r.FREQ === "DAILY") {
-      for (let d = new Date(d0), k = 0; iso(d) <= fim && k < 3000; d.setUTCDate(d.getUTCDate() + passo), k++) if (!conta(iso(d))) break;
+      for (let dia = somaDias(ini, pular(passo) * passo); dia <= fim; dia = somaDias(dia, passo)) if (!conta(dia)) break;
     } else if (r.FREQ === "WEEKLY") {
-      const dias = (r.BYDAY ? r.BYDAY.split(",") : [DIAS[d0.getUTCDay()]]).map(x => DIAS.indexOf(x.slice(-2))).filter(x => x >= 0).sort();
-      const semana = new Date(d0); semana.setUTCDate(semana.getUTCDate() - semana.getUTCDay());
-      outer: for (let k = 0; k < 600; k++, semana.setUTCDate(semana.getUTCDate() + 7 * passo)) {
+      const pedidos = String(r.BYDAY || "").split(",").map(x => DIAS.indexOf(x.slice(-2))).filter(x => x >= 0).sort();
+      const dias = pedidos.length ? pedidos : [d0.getUTCDay()];
+      const semana = new Date(d0); semana.setUTCDate(semana.getUTCDate() - semana.getUTCDay() + pular(7 * passo) * 7 * passo);
+      outer: for (;; semana.setUTCDate(semana.getUTCDate() + 7 * passo)) {
         for (const wd of dias) { const d = new Date(semana); d.setUTCDate(d.getUTCDate() + wd); const dia = iso(d); if (dia > fim) break outer; if (!conta(dia)) break outer; }
       }
     } else if (r.FREQ === "MONTHLY" || r.FREQ === "YEARLY") {
-      const by = r.BYDAY && r.BYDAY.match(/^(-?\d)(MO|TU|WE|TH|FR|SA|SU)$/);
-      for (let k = 0; k < 600; k++) {
+      meses: for (let k = 0; k < 1200; k++) {
         const base = new Date(Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), 1, 12));
         if (r.FREQ === "MONTHLY") base.setUTCMonth(base.getUTCMonth() + k * passo); else base.setUTCFullYear(base.getUTCFullYear() + k * passo);
-        let d;
-        if (by) { // ex.: 2TU = segunda terça do mês; -1FR = última sexta
-          const wd = DIAS.indexOf(by[2]), nth = Number(by[1]);
-          if (nth > 0) { d = new Date(base); d.setUTCDate(1 + ((wd - d.getUTCDay() + 7) % 7) + (nth - 1) * 7); }
-          else { d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + 1, 0, 12)); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() - wd + 7) % 7)); }
-          if (d.getUTCMonth() !== base.getUTCMonth()) continue;
-        } else { d = new Date(base); d.setUTCDate(d0.getUTCDate()); if (d.getUTCMonth() !== base.getUTCMonth()) continue; }
-        const dia = iso(d); if (dia > fim) break; if (!conta(dia)) break;
+        if (iso(base) > fim) break;
+        for (const d of diasDoMes(r, base, d0.getUTCDate())) { const dia = `${iso(base).slice(0, 8)}${p2(d)}`; if (dia > fim || !conta(dia)) break meses; }
       }
     } else if (ini >= de && ini <= ate) out.push(ini);
     return out.filter(x => !ev.exdate.includes(x));
@@ -96,8 +108,9 @@
       const trocados = new Set(evs.filter(e => e.recId).map(e => `${e.uid}|${e.recId.dia}`));
       for (const e of evs) {
         if (e.status === "CANCELLED") continue;
-        const dur = e.fim ? Math.round((paraData(e.fim.dia) - paraData(e.inicio.dia)) / 864e5) - (e.inicio.hora ? 0 : 1) : 0;
-        for (const dia of ocorrencias(e, de, ate)) {
+        const dur = e.fim ? Math.max(0, entre(e.inicio.dia, e.fim.dia) - (e.inicio.hora ? 0 : 1)) : 0;
+        // Evento de vários dias que começou antes da janela ainda conta nela.
+        for (const dia of ocorrencias(e, somaDias(de, -dur), ate)) {
           if (!e.recId && trocados.has(`${e.uid}|${dia}`)) continue;
           out.push({ agenda: a.nome, agendaId: a.id, cor: a.cor, dono: a.dono ?? null, uid: e.uid, titulo: e.titulo || "(sem título)", dia, hora: e.inicio.hora, horaFim: e.fim && e.fim.hora, ateDia: dur > 0 ? somaDias(dia, dur) : null, local: e.local || "", descricao: e.descricao || "" });
         }

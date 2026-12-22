@@ -1,11 +1,11 @@
 // Envios e pagamentos: o que vence quando, para quem e de qual período — sem escolher mês.
 // As contas vêm de linha-envios.js (P3_LINHA), que achata os cards do Fechamento (fechamento-cards.js) de out/26 até
-// o mês passado. Nenhuma regra nova de "feito": o que a tela grava é o mesmo que os botões do card gravam.
+// o mês passado. Nenhuma regra nova de "feito": os botões de cada linha são os mesmos do card (P3_FECHAR.acoes).
 // Sugestões do WhatsApp (comprovante de pagamento/repasse) nunca marcam sozinhas: o Eduardo confirma ou descarta.
 (function () {
   "use strict";
-  const { esc, $, $$, fmt, api, toast, kpi, badge, modal, db } = window.P3;
-  const FC = window.P3_FECH_CARDS, L = window.P3_LINHA;
+  const { esc, $, $$, fmt, api, toast, kpi, badge, modal, db, nomeCliente, ver, rota, lk } = window.P3;
+  const FC = window.P3_FECH_CARDS, L = window.P3_LINHA, F = window.P3_FECHAR, extra = F.dados;
 
   // Contatos de cobrança (cópia de whatsapp-ponte/contatos-cobranca.json sem os ids do WhatsApp; nada de telefone aqui).
   const CONTATOS = [
@@ -25,7 +25,7 @@
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
   const TIPO = { pagamento: "comprovante de pagamento", repasse: "comprovante de repasse", relatorio: "relatório", nf: "NF", boleto: "boleto", documento: "documento" };
   const ui = { cli: "" };
-  const extra = { regras: [], notas: [], envios: [], marcas: [], creditos: { lotes: [], movs: [] }, vistos: [], contatos: CONTATOS };
+  extra.contatos = CONTATOS;
 
   // Datas sempre no fuso de Brasília (o aviso chega em UTC: 23:30 do dia 30 é dia 30, não dia 1º).
   const diaBr = d => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(d);
@@ -34,43 +34,26 @@
   const ddmm = iso => iso ? `${String(iso).slice(8, 10)}/${String(iso).slice(5, 7)}` : "—";
   const mesCurto = mk => mk ? `${MESES[Number(mk.slice(5, 7)) - 1]}/${mk.slice(2, 4)}` : "";
   const diasEntre = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
-  const ancora = chave => String(chave).replace(/[^\w-]/g, "_");
-
-  async function carregar() {
-    const [regras, notas, envios, marcas, lotes, movs, vistos] = await Promise.all(
-      ["nf_regras", "notas_fiscais", "envios", "fechamento_marcas", "creditos_lotes", "creditos_mov", "envios_vistos"].map(t => api(t)));
-    Object.assign(extra, { regras, notas, envios, marcas, creditos: { lotes, movs }, vistos });
-  }
-  const linha = () => L.montarLinha(db(), extra, hojeBr());
-
-  // Número no menu: itens atrasados + sugestões novas.
-  function marcarMenu(r) {
-    const el = $("#lnAlert"); if (!el) return;
-    const q = r.grupos.atrasado.length + r.sugestoes.length;
-    el.hidden = !q; el.textContent = q;
-  }
-  setTimeout(() => carregar().then(() => marcarMenu(linha())).catch(() => {}), 2500);
 
   async function render(main) {
+    const ainda = window.P3.vez();
     main.innerHTML = `<div class="loading">Carregando envios e pagamentos…</div>`;
-    try { await carregar(); } catch (e) { main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
-    if (window.P3.state.route !== "linha") return;
-    desenhar(main);
+    await F.carregar();
+    if (ainda()) desenhar(main);
   }
 
   function desenhar(main) {
-    const r = linha();
-    marcarMenu(r);
+    const r = F.linha(), semCard = F.semCardHoje();
     const g = r.grupos;
-    const clientes = [...new Map(r.itens.map(i => [i.cliente_id || i.chave, i.titulo])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    const clientes = [...new Map(r.itens.map(i => [i.cliente_id || i.chave, i.cliente_id ? nomeCliente(i.cliente_id) : i.titulo])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
     if (ui.cli && !clientes.some(([id]) => id === ui.cli)) ui.cli = "";
     const filtra = lista => ui.cli ? lista.filter(i => (i.cliente_id || i.chave) === ui.cli) : lista;
     const chip = (v, l) => `<button class="btn sm ${ui.cli === v ? "primary" : "ghost"}" data-cli="${esc(v)}">${esc(l)}</button>`;
     main.innerHTML = `
-      <div class="head"><div><p class="kicker">Por data de vencimento</p><h1>Envios e pagamentos</h1>
+      <div class="head"><div><h1>Envios e pagamentos</h1>
         <p>Relatórios, NF/boleto, pagamento do cliente e repasse ao dono, de ${esc(mesCurto(L.mesesAbertos(hojeBr())[0] || ""))} até o mês passado. O que aparece no WhatsApp entra sozinho; pagamento e repasse só com a sua confirmação.</p></div></div>
       <div class="kpis" style="margin-bottom:14px">
-        <div class="kpi"><small>Atrasados</small><b class="${g.atrasado.length ? "neg" : ""}">${g.atrasado.length}</b><span>prazo passou</span></div>
+        ${kpi("Atrasados", F.vermelho(g.atrasado.length), "prazo passou")}
         ${kpi("Esta semana", String(g.semana.length), "vence em até 7 dias")}
         ${kpi("Em dia", String(g.proximos.length), "vence depois")}
         ${kpi("Sugestões", String(r.sugestoes.length), "do WhatsApp, a confirmar", r.sugestoes.length ? "lead" : "")}
@@ -79,22 +62,23 @@
         <p class="muted" style="margin:0 0 6px;font-size:13px">Comprovantes vistos nas conversas de cobrança. Nada é marcado sem você confirmar.</p>
         <div class="table-wrap" style="box-shadow:none"><table><tbody>${r.sugestoes.map(sugestaoHtml).join("")}</tbody></table></div></div>` : ""}
       ${clientes.length > 1 ? `<div class="ob-filtros"><div class="ob-chips">${chip("", "Todos")}${clientes.map(([id, nome]) => chip(id, nome)).join("")}</div></div>` : ""}
+      ${filtra([...g.atrasado, ...g.semana, ...g.proximos]).length ? "" : `<div class="note ok">Nada pendente${ui.cli ? " deste cliente" : ""}.</div>`}
       ${grupo("Atrasado", "O prazo já passou.", filtra(g.atrasado), "bad")}
       ${grupo("Esta semana", "Vence de hoje até 7 dias.", filtra(g.semana), "warn")}
       ${grupo("Próximos", "Vence depois desta semana.", filtra(g.proximos), "")}
+      ${semCard.length ? `<div class="section"><div class="section-head"><div><h2>Outros relatórios a enviar</h2><p>Quem recebe relatório neste mês e não tem card no Fechamento.</p></div></div>
+        <div class="table-wrap"><table><tbody>${semCard.map(F.semCardHtml).join("")}</tbody></table></div></div>` : ""}
       <details class="section"${g.atrasado.length + g.semana.length + g.proximos.length ? "" : " open"}><summary style="cursor:pointer"><b>Feitos</b> <span class="muted">(${filtra(g.feitos).length}, últimos 60 dias)</span></summary>
         ${tabela(filtra(g.feitos))}</details>`;
     ligar(main, r);
   }
 
-  function grupo(titulo, sub, itens, tom) {
-    return `<div class="section"><div class="section-head"><div><h2>${esc(titulo)} ${itens.length ? badge(String(itens.length), tom) : ""}</h2><p>${esc(sub)}</p></div></div>
-      ${itens.length ? tabela(itens) : `<div class="empty">Nada aqui.</div>`}</div>`;
-  }
+  const grupo = (titulo, sub, itens, tom) => !itens.length ? "" : `<div class="section"><div class="section-head"><div><h2>${esc(titulo)} ${badge(String(itens.length), tom)}</h2><p>${esc(sub)}</p></div></div>
+      ${tabela(itens)}</div>`;
 
   function tabela(itens) {
     if (!itens.length) return `<div class="empty">Nada aqui.</div>`;
-    return `<div class="table-wrap"><table><thead><tr><th>Data</th><th>Cliente</th><th>O quê</th><th>Para quem</th><th>Situação</th><th></th></tr></thead>
+    return `<div class="table-wrap linha-tab"><table><thead><tr><th>Data</th><th>Cliente</th><th>O quê</th><th>Para quem</th><th>Situação</th><th></th></tr></thead>
       <tbody>${itens.map(itemHtml).join("")}</tbody></table></div>`;
   }
 
@@ -109,8 +93,9 @@
     const hoje = hojeBr();
     if (i.feito) {
       const p = i.prova || {};
-      const txt = p.origem === "whatsapp" ? "visto no WhatsApp" : p.origem === "nota" ? p.texto : "marcado por você";
-      return `✅ ${p.quando ? `${esc(ddmm(p.quando))} — ` : ""}${esc(txt)}`;
+      const nota = p.origem === "nota" && i.card.notas[0];
+      const txt = nota ? ver.nota(nota.id, p.texto) : p.origem === "whatsapp" ? "visto no WhatsApp" : "marcado por você";
+      return `✅ ${p.quando ? `${esc(ddmm(p.quando))} — ` : ""}${txt}`;
     }
     const falta = (i.falta || []).length ? ` <small class="muted">falta ${esc(i.falta.join(", "))}</small>` : "";
     if (!i.data) return `<span class="muted">sem prazo</span>${falta}`;
@@ -121,16 +106,18 @@
 
   function itemHtml(i) {
     const mais = vistosDoItem(i).map(v => `<small style="display:block" class="muted">📎 ${esc(TIPO[v.tipo] || v.tipo)} visto no WhatsApp ${esc(ddmm(diaDoAviso(v.em)))}${v.contato ? ` — ${esc(v.contato)}` : ""}</small>`).join("");
-    return `<tr><td style="white-space:nowrap"><b>${esc(ddmm(i.data))}</b></td><td>${esc(i.titulo)}</td>
-      <td>${esc(i.rotulo)}</td><td>${i.para.length ? esc(i.para.join(", ")) : `<span class="muted">—</span>`}</td>
+    const passo = i.card.passos.find(p => p.id === i.passo), card = rota("fechar", i.referencia, i.chave);
+    const para = passo.donos ? passo.donos.map(d => ver.dono(d)).join(", ") : esc(i.para.join(", "));
+    return `<tr><td style="white-space:nowrap"><b>${esc(ddmm(i.data))}</b></td><td>${F.tituloHtml(i.card)}</td>
+      <td>${lk(card, i.rotulo, "Abrir o card no Fechamento")}</td><td>${para || `<span class="muted">—</span>`}</td>
       <td>${situacao(i)}${mais}</td>
-      <td class="right"><a class="btn ghost sm" href="#/fechar/${encodeURIComponent(i.referencia)}/${encodeURIComponent(i.chave)}">Abrir card</a></td></tr>`;
+      <td><div class="inline" style="gap:6px;justify-content:flex-end">${i.feito ? "" : F.acoes(i.card, passo, i.referencia)}<a class="btn ghost sm" href="${esc(card)}">Abrir card</a></div></td></tr>`;
   }
 
   function sugestaoHtml(v) {
     const quem = v.contato || (v.cliente_id ? window.P3.nomeCliente(v.cliente_id) : window.P3.nomeDono(v.dono_id));
     const ref = v.referencia ? ` — referente a ${esc(mesCurto(v.referencia))}?` : "";
-    return `<tr><td><b>${esc(quem)}</b> mandou ${esc(TIPO[v.tipo] || v.tipo)}${v.arquivo_nome ? ` <small class="muted">(${esc(v.arquivo_nome)})</small>` : ""} ${esc(ddmm(diaDoAviso(v.em)))}${ref}</td>
+    return `<tr><td><b>${v.cliente_id ? ver.cliente(v.cliente_id, quem) : ver.dono(v.dono_id, quem)}</b> mandou ${esc(TIPO[v.tipo] || v.tipo)}${v.arquivo_nome ? ` <small class="muted">(${esc(v.arquivo_nome)})</small>` : ""} ${esc(ddmm(diaDoAviso(v.em)))}${ref}</td>
       <td class="right" style="white-space:nowrap"><button class="btn sm primary" data-sim="${esc(v.id)}">${v.tipo === "repasse" ? "É repasse" : "É pagamento"}</button>
       <button class="btn ghost sm" data-nao="${esc(v.id)}">Não é</button></td></tr>`;
   }
@@ -140,14 +127,14 @@
     const passo = v.tipo === "repasse" ? "repasse" : "cliente_pagou";
     const out = [];
     for (const mes of L.mesesAbertos(hojeBr())) {
-      for (const c of FC.montarCards(db(), mes, { ...extra, hoje: hojeBr() })) {
+      for (const c of F.cardsDo(mes)) {
         if (c.tipo !== "cobranca") continue;
         if (passo === "cliente_pagou" ? c.cliente_id !== v.cliente_id : !(v.dono_id && c.dono_ids.includes(v.dono_id))) continue;
         const p = c.passos.find(x => x.id === passo);
         if (!p) continue;
         const pendente = passo === "repasse" ? !p.repassado : !p.feito;
         // Repasse pela nota: sem nota de repasse lançada (e ainda não paga) não há o que marcar.
-        const semNota = passo === "repasse" && !p.manual && !c.notas.some(x => x.repasse_status !== "pago" && Number((c.regras.find(r => r.id === x.regra_id) || {}).repasse) === 1);
+        const semNota = passo === "repasse" && !p.manual && !FC.notasDeRepasse(c).some(x => x.repasse_status !== "pago");
         if (pendente) out.push({ mes, card: c, passo: p, semNota });
       }
     }
@@ -165,14 +152,9 @@
       await api("fechamento_marcas", { method: "POST", body: { chave: c.chave, competencia: mes, passo: "repasse", feito_em: dia, valor: c.valores.repasse } });
       return "Repasse marcado.";
     }
-    const notasRep = c.notas.filter(x => Number((c.regras.find(r => r.id === x.regra_id) || {}).repasse) === 1);
-    const nota = notasRep.find(x => x.repasse_status !== "pago");
+    const nota = FC.notasDeRepasse(c).find(x => x.repasse_status !== "pago");
     if (!nota) throw new Error("Lance o boleto/NF deste mês primeiro (o repasse é marcado na nota).");
-    const umaSo = notasRep.length === 1;
-    const body = { repasse_status: "pago", repasse_em: dia, ...(umaSo ? { repasse_valor: c.valores.repasse, custos_valor: c.custosRepasse } : {}) };
-    await api(`notas_fiscais/${encodeURIComponent(nota.id)}`, { method: "PUT", body });
-    const q = await window.P3.notas.quitarReembolsos({ ...nota, ...body }, dia);
-    return `Repasse marcado.${q ? ` ${q} reembolso(s) do dono marcado(s) como recebido(s).` : ""}`;
+    return window.P3.notas.repassar(nota, dia);
   }
 
   async function confirmarSugestao(v) {
@@ -205,9 +187,9 @@
   }
 
   function ligar(main, r) {
-    const tentar = f => async (...a) => { try { await f(...a); } catch (e) { toast(e.message, "bad"); } };
-    const atualizar = async () => { await window.P3.load(); await carregar(); if (window.P3.state.route === "linha") desenhar(main); };
-    const achar = id => r.sugestoes.find(x => String(x.id) === id);
+    const atualizar = async () => { const ainda = window.P3.vez(); await window.P3.load(); await F.carregar(); if (ainda()) desenhar(main); };
+    const achar = id => r.sugestoes.find(x => String(x.id) === id), tentar = F.tentar;
+    F.ligarAcoes(main, atualizar);
     $$("[data-cli]", main).forEach(b => b.onclick = () => { ui.cli = b.dataset.cli; desenhar(main); });
     $$("[data-sim]", main).forEach(b => b.onclick = tentar(async () => {
       const v = achar(b.dataset.sim); if (!v) return;

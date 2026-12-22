@@ -4,13 +4,38 @@
 (function () {
   "use strict";
   const { esc, $, $$, fmt, api, toast, opts, confirmar } = window.P3;
-  const n = v => { if (v == null || v === "") return 0; if (typeof v === "number") return v; let s = String(v).trim().replace(/[R$\s%]/g, ""); if (/,/.test(s)) s = s.replace(/\./g, "").replace(",", "."); else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ""); const x = Number(s); return Number.isFinite(x) ? x : 0; };
+  const N = window.P3.num, n = v => N.valor(v); // vazio vale 0 nas contas
+  const lerNum = el => N.valor(el.value, el.dataset.num); // campo digitado, no tipo que ele declara em data-num
+  const semAcento = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  // Lista sem os "dados" (as fotos ficam lá dentro e pesam): só as colunas pedidas. Se não der, vai pelo caminho comum.
+  async function leve(tabela, colunas) {
+    try { const r = await window.P3_SB.from(tabela).select(colunas).order("id").range(0, 999); if (!r.error && r.data.length < 1000) return r.data; } catch (_) { }
+    return api(tabela);
+  }
+  // Próximo número do ano (P3-2026-001). Se outra pessoa salvou junto e pegou o mesmo, quem gravou depois troca.
+  async function numeroNovo(tabela, pre) {
+    const inicio = `${pre}-${new Date().getFullYear()}-`, todas = await leve(tabela, "id,numero");
+    const doAno = todas.map(x => String(x.numero || "")).filter(x => x.startsWith(inicio)).map(x => Number(x.slice(inicio.length)) || 0);
+    return inicio + String(Math.max(0, ...doAno) + 1).padStart(3, "0");
+  }
+  async function criarNumerado(tabela, pre, corpo) {
+    let r = await api(tabela, { method: "POST", body: { ...corpo, numero: await numeroNovo(tabela, pre) } });
+    try {
+      for (let i = 0; i < 3; i++) {
+        const iguais = (await leve(tabela, "id,numero,criado_em")).filter(x => x.numero === r.numero);
+        const primeiro = iguais.sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em)) || String(a.id).localeCompare(String(b.id)))[0];
+        if (!primeiro || primeiro.id === r.id) break;
+        r = await api(`${tabela}/${encodeURIComponent(r.id)}`, { method: "PUT", body: { numero: await numeroNovo(tabela, pre) } });
+      }
+    } catch (_) { } // já está gravado: a conferência do número não pode parecer que falhou
+    return r;
+  }
   const r2 = v => Math.round(v * 100) / 100;
   const brl = v => fmt.brl(v);
   const num = (v, d = 0) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
   const numx = v => (Number(v) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 }); // até 2 casas, sem zeros sobrando
   const linhas = s => String(s || "").split("\n").map(x => x.trim()).filter(Boolean);
-  const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const hoje = () => window.P3.hoje();
   const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
   const dataLonga = iso => { const [a, m, d] = String(iso || hoje()).split("-").map(Number); return `${d} de ${MESES[m - 1]} de ${a}`; };
   const mesAno = iso => { const [a, m] = String(iso || hoje()).split("-").map(Number); return `${MESES[m - 1]} ${a}`; };
@@ -70,7 +95,7 @@
   PADRAO.manutencao = {
     kwp: 5, modulos: "", estrutura: "telhado", km: 0, beneficiarias: 0, endereco: "",
     srv_preventiva: true, srv_monitoramento: false, srv_limpeza: false, srv_visita: false,
-    pag_3x: true, pag_12x: false, pag_avista: false, garantia_meses: 3,
+    pag_3x: true, pag_12x: false, garantia_meses: 3,
     fiscal_pct: 6, markup_3x: 60, markup_anual: 50, markup_avulso: 50, arredondar: true, tarifa_kwh: 0.82,
     inclusos: "Visita técnica com check-list completo\nReaperto dos grampos de fixação dos módulos\nRevisão da força mecânica nas estruturas do sistema\nLimpeza e reaperto dos terminais elétricos\nLimpeza da carcaça e dos exaustores do inversor\nLimpeza dos módulos (1 vez ao ano)",
     exclusos: "Substituição de componentes\nHospedagem e alimentação\nLimpeza dos módulos mais de 1 vez ao ano\nDeslocamento mais de 1 vez ao ano"
@@ -188,14 +213,14 @@
     { id: "weg-t030-220", nome: "WEG SIW400H T030 · trifásico, rede 220/127 V (17,3 kVA)", nomeProposta: "WEG SIW400H T030 W20", kw: 17.3, surtoKva: 19, s: 60, fases: 3, porFase: 1 / 3 }
   ];
   function invCampos(d) {
-    const val = k => esc(String(d[k] || "").replace(".", ","));
+    const val = k => esc(N.campo(d[k] || ""));
     return `<div class="pr-inversor"><b>Potência do inversor híbrido</b> <span class="muted" style="font-size:12px">· a marca vai escrita no nome, acima; aqui é só para conferir a partida dos motores.</span>
       <div class="pr-inversor-campos">
         <label class="largo">Modelo<select id="prInvModelo"><option value="">Só a potência (sem modelo)</option>${WEG_INV.map(x => `<option value="${x.id}"${d.inv_preset === x.id ? " selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></label>
-        <label>Potência nominal (kW)<input data-inv="inv_kw" inputmode="decimal" value="${val("inv_kw")}" placeholder="ex.: 12"></label>
-        <label>Surto (× a nominal)<input data-inv="inv_surto" inputmode="decimal" value="${val("inv_surto")}" placeholder="2 (padrão)"></label>
-        <label>Tempo do surto (s)<input data-inv="inv_surto_s" inputmode="decimal" value="${val("inv_surto_s")}" placeholder="10 (padrão)"></label>
-        <label>Inversores em paralelo<input data-inv="inv_qtd" inputmode="numeric" value="${val("inv_qtd") || 1}"></label>
+        <label>Potência nominal (kW)<input data-inv="inv_kw" data-num="medida" inputmode="decimal" value="${val("inv_kw")}" placeholder="ex.: 12"></label>
+        <label>Surto (× a nominal)<input data-inv="inv_surto" data-num="medida" inputmode="decimal" value="${val("inv_surto")}" placeholder="2 (padrão)"></label>
+        <label>Tempo do surto (s)<input data-inv="inv_surto_s" data-num="dinheiro" inputmode="decimal" value="${val("inv_surto_s")}" placeholder="10 (padrão)"></label>
+        <label>Inversores em paralelo<input data-inv="inv_qtd" data-num="dinheiro" inputmode="numeric" value="${val("inv_qtd") || 1}"></label>
         <label>Saída<select data-inv="inv_fases"><option value="1"${fasesInv(d) === "1" ? " selected" : ""}>Monofásica</option><option value="3"${fasesInv(d) === "3" ? " selected" : ""}>Trifásica</option></select></label>
       </div></div>`;
   }
@@ -672,7 +697,7 @@
   }
   function notaConta(d, c) {
     const m = c.m1, ag = d.aneel && d.aneel.agente ? `${d.aneel.agente} ${d.aneel.subgrupo}${d.grupo === "A" ? " " + d.aneel.modalidade : ""}` : "";
-    return `<p class="nota" style="font-size:13px;line-height:1.4;margin-top:14px">Lei 14.300/2022 e REN ANEEL 1.059/2023${d.regra === "gd1" ? " (GD I: sem Fio B sobre o compensado)" : ": Fio B escalonado sobre a energia compensada"}; o mínimo da ligação não é cobrado em duplicidade.${m.sobra > 1 ? ` Sobram cerca de ${num(m.sobra)} kWh/mês em créditos (válidos por 60 meses).` : ""}${ag ? ` Tarifas: ${esc(ag)} (ANEEL), com ICMS ${num(d.icms_pct)}% e PIS/COFINS ${num(d.pis_cofins_pct)}%.` : ""}</p>`;
+    return `<p class="nota" style="font-size:13px;line-height:1.4;margin-top:14px">Lei 14.300/2022 e REN ANEEL 1.059/2023${d.regra === "gd1" ? " (GD I: sem Fio B sobre o compensado)" : ": Fio B escalonado sobre a energia compensada"}; o mínimo da ligação não é cobrado em duplicidade.${m.sobra > 1 ? ` Sobram cerca de ${num(m.sobra)} kWh/mês em créditos (válidos por 60 meses).` : ""}${ag ? ` Tarifas: ${esc(ag)} (ANEEL), com ICMS ${numx(d.icms_pct)}% e PIS/COFINS ${numx(d.pis_cofins_pct)}%.` : ""}</p>`;
   }
   // Páginas da bateria: o armazenamento (capacidade, cargas, autonomia) e, se a calculadora tiver aparelhos,
   // a lista das cargas atendidas no backup.
@@ -751,7 +776,7 @@
         <div class="card lim"><small>Economia projetada</small><b class="big">${brl(c.mensal)}</b><span>por mês · cerca de ${Math.round(c.pct * 100)}%</span></div>
       </div>
       <div class="grid g2" style="margin-top:28px;gap:40px">
-        <div><h3>Energia</h3><ul class="lista"><li>Consumo médio: <b>${num(c.consumo)} kWh/mês</b></li><li>Geração projetada: <b>${num(c.geracao)} kWh/mês</b></li><li>Cobertura do consumo: <b>${Math.round(c.cobertura * 100)}%</b></li>${c.autoconsumo ? `<li>Consumido na hora (simultaneidade ${num(d.simultaneidade)}%): <b>${num(c.autoconsumo)} kWh/mês</b></li>` : ""}</ul>${c.eco ? notaConta(d, c) : ""}</div>
+        <div><h3>Energia</h3><ul class="lista"><li>Consumo médio: <b>${num(c.consumo)} kWh/mês</b></li><li>Geração projetada: <b>${num(c.geracao)} kWh/mês</b></li><li>Cobertura do consumo: <b>${Math.round(c.cobertura * 100)}%</b></li>${c.autoconsumo ? `<li>Consumido na hora (simultaneidade ${numx(d.simultaneidade)}%): <b>${num(c.autoconsumo)} kWh/mês</b></li>` : ""}</ul>${c.eco ? notaConta(d, c) : ""}</div>
         ${c.eco ? composicaoConta(d, c) : `<div><h3>Projeto</h3><ul class="lista"><li>Potência do sistema: <b>${num(c.kwp, 2)} kWp</b></li><li>${esc(`${num(d.qtd_modulos)} módulos ${d.modulo_marca} ${num(d.modulo_w)} W`)}</li><li>${esc(bat ? d.inv_hibrido : d.inversor)}</li></ul></div>`}
       </div>${pe(d)}</section>`);
     if (d.mostrar_economia !== false) pgs.push(`<section class="slide">${topo("Retorno do investimento", "Retorno ao longo dos anos")}
@@ -828,10 +853,10 @@
     const q = c.qtd, pl = (x, s, pp) => `${x} ${x > 1 ? pp : s}`;
     const pgs = [];
     pgs.push(capa(p, d, "Carregador<br>veicular", d.cidade ? `${d.cidade} · ${dataLonga(d.data)}` : dataLonga(d.data),
-      [[pl(q, "ponto", "pontos"), "de recarga"], [`${num(d.potencia_kw)} kW`, `${d.corrente} por carregador`], [brl(c.investimento), "investimento"]]));
+      [[pl(q, "ponto", "pontos"), "de recarga"], [`${numx(d.potencia_kw)} kW`, `${d.corrente} por carregador`], [brl(c.investimento), "investimento"]]));
     pgs.push(empresa(d));
-    const objetivo = d.objetivo || `Implantar ${pl(q, "ponto", "pontos")} de recarga ${d.corrente} de ${num(d.potencia_kw)} kW, com infraestrutura elétrica dedicada e conexão a partir do ponto de espera${d.cliente ? ` do cliente ${d.cliente}` : ""}. A proposta prioriza execução direta, segurança operacional e preparo para acompanhamento de uso desde o início da operação.`;
-    const escopo = [`${pl(q, `carregador ${d.corrente} ${num(d.potencia_kw)} kW`, `carregadores ${d.corrente} ${num(d.potencia_kw)} kW`)}${d.modelo ? ` · ${d.modelo}` : ""}`];
+    const objetivo = d.objetivo || `Implantar ${pl(q, "ponto", "pontos")} de recarga ${d.corrente} de ${numx(d.potencia_kw)} kW, com infraestrutura elétrica dedicada e conexão a partir do ponto de espera${d.cliente ? ` do cliente ${d.cliente}` : ""}. A proposta prioriza execução direta, segurança operacional e preparo para acompanhamento de uso desde o início da operação.`;
+    const escopo = [`${pl(q, `carregador ${d.corrente} ${numx(d.potencia_kw)} kW`, `carregadores ${d.corrente} ${numx(d.potencia_kw)} kW`)}${d.modelo ? ` · ${d.modelo}` : ""}`];
     if (d.clamper) escopo.push(`${q} Mobi Smart Clamper`);
     if (d.quadro) escopo.push(`1 quadro dedicado para ${q > 1 ? "os carregadores" : "o carregador"}`);
     escopo.push("Proteção dedicada");
@@ -1038,7 +1063,7 @@
       if (c.payback != null && d.mostrar_economia !== false) msg.push(`• O sistema se paga em cerca de ${num(c.payback, 1)} anos, e em ${c.anos} anos a economia passa de ${brl(c.total)}`);
       if (bat && d.bat_modo === "ambas") { const b = calcSoBateria(d); msg.push("", `*Opção 2: só a bateria (sem solar)*`, `• ${numx(b.capKwh)} kWh de backup, cerca de ${num(b.autonomia, 1)} h, por ${brl(b.investimento)}${b.avista < b.investimento ? ` (à vista ${brl(b.avista)})` : ""}`, `• Não gera energia: protege nas quedas, mas a conta de luz não muda`); }
     } else if (p.tipo === "ev") {
-      const q = c.qtd, escopo = [`${q} ${q > 1 ? "carregadores" : "carregador"} ${d.corrente} de ${num(d.potencia_kw)} kW${d.modelo ? ` (${d.modelo})` : ""}`];
+      const q = c.qtd, escopo = [`${q} ${q > 1 ? "carregadores" : "carregador"} ${d.corrente} de ${numx(d.potencia_kw)} kW${d.modelo ? ` (${d.modelo})` : ""}`];
       if (d.clamper) escopo.push(`${q} Mobi Smart Clamper`);
       if (d.quadro) escopo.push(`Quadro dedicado com proteção para ${q > 1 ? "os carregadores" : "o carregador"}`);
       if (d.desligamento) escopo.push(`${q} ${q > 1 ? "botões" : "botão"} de desligamento rápido (emergência)`);
@@ -1093,13 +1118,7 @@
   }
 
   // ───────── imprimir (PDF) ─────────
-  function imprimir(p) {
-    const f = document.createElement("iframe");
-    f.style.cssText = "position:fixed;width:0;height:0;border:0;left:-9999px";
-    f.onload = () => { const t = document.title; document.title = `Proposta P3 - ${dadosDe(p).cliente || p.numero || ""}`; f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => { document.title = t; f.remove(); }, 60000); };
-    f.srcdoc = montar(p);
-    document.body.appendChild(f);
-  }
+  const imprimir = p => imprimirHtml(montar(p), `Proposta P3 - ${dadosDe(p).cliente || p.numero || ""}`);
 
   // Foto/logo para dentro da proposta: reduz e guarda como imagem embutida.
   function imagem(file, max) {
@@ -1122,32 +1141,53 @@
   async function render(main, params) {
     if (params && params[0]) return editor(main, params[0], params[1]);
     main.innerHTML = `<div class="loading">Carregando as propostas…</div>`;
+    const ainda = window.P3.vez();
     let lista;
-    try { lista = await api("propostas"); } catch (e) { main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
-    if (window.P3.state.route !== "propostas") return;
-    lista.sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
-    const soma = s => lista.filter(p => p.status === s).reduce((t, p) => t + n(p.valor_total), 0);
+    try { lista = await leve("propostas", "id,numero,tipo,cliente,cidade,status,valor_total,obra_id,criado_em,data:dados->>data,validade_dias:dados->>validade_dias"); }
+    catch (e) { if (ainda()) main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
+    if (!ainda()) return;
+    lista = lista.map(p => { const d = p.dados || {}; return { ...p, data: p.data || d.data || "", validade_dias: p.validade_dias ?? d.validade_dias }; })
+      .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
+    lista.forEach(p => { p.venceu = vencida(p); });
+    const soma = s => lista.filter(p => p.status === s).reduce((t, p) => t + n(p.valor_total), 0), conta = s => lista.filter(p => p.status === s).length;
+    const vencidas = lista.filter(p => p.venceu).length;
     main.innerHTML = `
       <div class="head"><div><p class="kicker">Comercial</p><h1>Propostas</h1><p>Proposta da P3 Energy para carregador EV, energia solar, solar com bateria, manutenção ou análise de energia (aluguel do analisador), com os cálculos prontos e o PDF no padrão da P3.</p></div>
         <div class="actions">${Object.entries(TIPOS).map(([k, l]) => `<a class="btn ${k === "solar" ? "primary" : ""}" href="#/propostas/nova/${k}">+ ${esc(l)}</a>`).join("")}</div></div>
-      <div class="kpis">${window.P3.kpi("Propostas", String(lista.length), `${lista.filter(p => p.status === "enviada").length} enviada(s) aguardando`, "lead")}${window.P3.kpi("Em negociação", brl(soma("enviada")), "enviadas")}${window.P3.kpi("Aceitas", brl(soma("aceita")), `${lista.filter(p => p.status === "aceita").length} proposta(s)`)}</div>
-      <div class="section"><div class="table-wrap"><table><thead><tr><th>Nº</th><th>Cliente</th><th>Tipo</th><th>Cidade</th><th>Data</th><th class="n">Valor</th><th>Situação</th></tr></thead><tbody>
-        ${lista.map(p => { const [l, k] = STATUS[p.status] || [p.status, ""]; const d = dadosDe(p); return `<tr class="clickable" data-go="#/propostas/${encodeURIComponent(p.id)}"><td>${esc(p.numero || "—")}</td><td><b>${esc(p.cliente || "(sem nome)")}</b></td><td>${esc(TIPOS[p.tipo])}</td><td>${esc(p.cidade || "")}</td><td>${fmt.data(d.data)}</td><td class="n">${brl(p.valor_total)}</td><td>${window.P3.badge(l, k)}${p.obra_id ? " " + window.P3.badge("Virou obra", "ok") : ""}</td></tr>`; }).join("") || `<tr><td colspan="7" class="empty">Nenhuma proposta ainda. Comece por um dos botões acima.</td></tr>`}</tbody></table></div></div>`;
-    $$("[data-go]", main).forEach(tr => tr.onclick = () => window.P3.go(tr.dataset.go));
-    // Agendar a execução: abre a tarefa já ligada a esta proposta (vira cobrança quando for concluída).
-    $$("thead tr", main).forEach(tr => tr.insertAdjacentHTML("beforeend", "<th></th>"));
-    $$("tr[data-go]", main).forEach(tr => tr.insertAdjacentHTML("beforeend", `<td class="right"><button type="button" class="btn ghost sm" data-agendar="${esc(decodeURIComponent(tr.dataset.go.split("/").pop()))}">📅 Agendar</button></td>`));
-    $$("[data-agendar]", main).forEach(b => b.onclick = e => { e.stopPropagation(); window.P3_TAREFAS.agendar("proposta", b.dataset.agendar); });
+      <div class="kpis">${window.P3.kpi("Propostas", String(lista.length), `${conta("enviada")} enviada(s) aguardando`, "lead")}${window.P3.kpi("Em negociação", brl(soma("enviada")), vencidas ? `${vencidas} com a validade vencida` : "enviadas")}${window.P3.kpi("Aceitas", brl(soma("aceita")), `${conta("aceita")} proposta(s)`)}</div>
+      <div class="ob-filtros" style="margin-top:16px">
+        <div class="ob-chips" id="prChips">${[["", "Todas", lista.length], ...Object.entries(STATUS).map(([k, [l]]) => [k, l, conta(k)]), ["vencida", "Vencidas", vencidas]].filter(([k, , q]) => !k || q || filtro.status === k).map(([k, l, q]) => `<button type="button" class="btn sm" data-st="${k}">${esc(l)} (${q})</button>`).join("")}</div>
+        <select id="prTipo" aria-label="Tipo de proposta">${opts(Object.entries(TIPOS), filtro.tipo, "Todos os tipos")}</select>
+        <input id="prBusca" type="search" placeholder="Buscar cliente, número ou cidade…" aria-label="Buscar proposta" value="${esc(filtro.busca)}">
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Nº</th><th>Cliente</th><th>Tipo</th><th>Cidade</th><th>Data</th><th class="n">Valor</th><th>Situação</th><th></th></tr></thead><tbody id="prLinhas"></tbody></table></div>`;
+    const linha = p => { const [l, k] = STATUS[p.status] || [p.status, ""]; return `<tr class="clickable" data-go="${window.P3.rota("propostas", p.id)}"><td style="white-space:nowrap">${esc(p.numero || "—")}</td><td><b>${esc(p.cliente || "(sem nome)")}</b></td><td>${esc(TIPOS[p.tipo])}</td><td>${esc(p.cidade || "")}</td><td>${fmt.data(p.data)}${p.venceu ? `<small class="neg">venceu em ${fmt.data(p.venceu)}</small>` : ""}</td><td class="n">${brl(p.valor_total)}</td>
+      <td>${window.P3.badge(l, k)}${p.venceu ? " " + window.P3.badge("Vencida", "bad") : ""}${p.obra_id ? ` ${window.P3.ver.obra(p.obra_id, "Ver a obra")}` : ""}</td><td class="right"><button type="button" class="btn ghost sm" data-agendar="${esc(p.id)}">Agendar</button></td></tr>`; };
+    // Só as linhas são refeitas a cada filtro: quem está digitando na busca não perde o lugar.
+    const mostrar = () => {
+      const q = semAcento(filtro.busca).trim();
+      const vis = lista.filter(p => (!filtro.status || (filtro.status === "vencida" ? p.venceu : p.status === filtro.status)) && (!filtro.tipo || p.tipo === filtro.tipo) && (!q || semAcento(`${p.numero} ${p.cliente} ${p.cidade}`).includes(q)));
+      $$("[data-st]", main).forEach(b => { b.classList.toggle("primary", b.dataset.st === filtro.status); b.setAttribute("aria-pressed", b.dataset.st === filtro.status); });
+      $("#prLinhas", main).innerHTML = vis.map(linha).join("") || `<tr><td colspan="8" class="empty">${lista.length ? "Nenhuma proposta com esses filtros." : "Nenhuma proposta ainda. Comece por um dos botões acima."}</td></tr>`;
+      // Agendar a execução: abre a tarefa já ligada a esta proposta (vira cobrança quando for concluída).
+      $$("[data-agendar]", main).forEach(b => b.onclick = () => window.P3_TAREFAS.agendar("proposta", b.dataset.agendar));
+    };
+    $$("[data-st]", main).forEach(b => b.onclick = () => { filtro.status = b.dataset.st; mostrar(); });
+    $("#prTipo", main).onchange = e => { filtro.tipo = e.target.value; mostrar(); };
+    $("#prBusca", main).oninput = e => { filtro.busca = e.target.value; mostrar(); };
+    mostrar();
   }
-
-  async function numeroNovo() {
-    const ano = new Date().getFullYear(), todas = await api("propostas");
-    const doAno = todas.map(p => String(p.numero || "")).filter(x => x.startsWith(`P3-${ano}-`)).map(x => Number(x.split("-")[2]) || 0);
-    return `P3-${ano}-${String(Math.max(0, ...doAno) + 1).padStart(3, "0")}`;
+  const filtro = { status: "", tipo: "", busca: "" };
+  // Enviada e com a validade passada: devolve o dia em que venceu (ou "").
+  function vencida(p, dia = hoje()) {
+    if (p.status !== "enviada" || !/^\d{4}-\d{2}-\d{2}/.test(p.data || "")) return "";
+    const f = new Date(p.data.slice(0, 10) + "T12:00:00Z"); f.setUTCDate(f.getUTCDate() + (n(p.validade_dias) || COMUM.validade_dias));
+    const ate = f.toISOString().slice(0, 10); return ate < dia ? ate : "";
   }
 
   // ───────── editor ─────────
   async function editor(main, id, tipoNovo) {
+    const ainda = window.P3.vez();
     let p;
     if (id === "nova") {
       if (!TIPOS[tipoNovo]) return window.P3.go("#/propostas");
@@ -1155,15 +1195,20 @@
       if (!["ev", "manutencao", "analisador"].includes(tipoNovo)) Object.assign(p.dados, { simultaneidade: 30, fator_kwh_kwp: GER_PADRAO.telhado, eco_v2: true, ano_inicio: new Date().getFullYear() });
     } else {
       main.innerHTML = `<div class="loading">Abrindo a proposta…</div>`;
-      try { p = await api(`propostas/${encodeURIComponent(id)}`); } catch (e) { main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
+      try { p = await api(`propostas/${encodeURIComponent(id)}`); } catch (e) { if (ainda()) main.innerHTML = `<div class="note bad">${esc(e.message)} <a href="#/propostas">Voltar às propostas</a></div>`; return; }
+      if (!ainda()) return;
       p.dados = dadosDe(p);
     }
     const d = p.dados;
-    let sujo = false;
+    let sujo = false, gravando = false;
+    window.P3.guardar(() => sujo || gravando);
+    // Nestes, ponto sozinho é casa decimal ("0.875"); nos demais (R$, kWh, quantidades), "1.500" é mil e quinhentos.
+    const MEDIDAS = new Set(["kwp", "potencia_kw", "carga_critica_kw", "fio_b_parcela", "demanda_kw", "bat_kwh", "fator_kwh_kwp", "c_margem_kwp", "tarifa_kwh", "fio_b_kwh", "tar_demanda", "tar_fp", "tar_p", "fio_fp", "fio_p", "te_fp", "te_p", "km_custo",
+      "fio_b_pct", "simultaneidade", "icms_pct", "pis_cofins_pct", "juros_parcela", "juros_equip", "juros_bat", "juros_impl", "reajuste", "degradacao", "c_imp_total", "c_imp_servico", "fiscal_pct", "markup_3x", "markup_anual", "markup_avulso", "markup_servico", "margem_aluguel", "desc_semana", "desc_mes"]);
     const campo = (k, rot, tipo = "text", extra = "") => {
       if (tipo === "area") return `<label class="f wide">${rot}<textarea data-k="${k}" rows="${extra || 3}">${esc(d[k] ?? "")}</textarea></label>`;
       if (tipo === "check") return `<label class="f pr-check"><span><input type="checkbox" data-k="${k}" ${d[k] ? "checked" : ""}> ${rot}</span></label>`;
-      return `<label class="f">${rot}<input data-k="${k}" ${tipo === "num" ? 'inputmode="decimal"' : `type="${tipo}"`} value="${esc(tipo === "num" ? String(d[k] ?? "").replace(".", ",") : d[k] ?? "")}" ${extra}></label>`;
+      return `<label class="f">${rot}<input data-k="${k}" ${tipo === "num" ? `inputmode="decimal" data-num="${MEDIDAS.has(k) ? "medida" : "dinheiro"}"` : `type="${tipo}"`} value="${esc(tipo === "num" ? N.campo(d[k]) : d[k] ?? "")}" ${extra}></label>`;
     };
     const escolha = (k, rot, lista) => `<label class="f">${rot}<select data-k="${k}">${opts(lista, d[k])}</select></label>`;
     const img = (k, rot, ajuda) => `<label class="f wide">${rot}<span class="pr-img">${d[k] ? `<img src="${d[k]}" alt="">` : ""}<input type="file" accept="image/*" data-img="${k}">${d[k] ? `<button type="button" class="btn ghost sm" data-tirar="${k}">Tirar</button>` : ""}</span><small>${ajuda}</small></label>`;
@@ -1194,7 +1239,7 @@
       + marca("solar", bloco("Sistema", `
         ${escolha("instalacao", "Instalação", [["telhado", "Telhado"], ["solo", "Solo"]])}${campo("qtd_modulos", "Quantidade de módulos", "num")}${campo("modulo_w", "Potência do módulo (W)", "num")}${campo("modulo_marca", "Marca do módulo")}
         ${p.tipo === "bateria" ? "" : campo("inversor", "Inversor")}
-        <label class="f">Geração (kWh por kWp ao mês)<span style="display:flex;gap:6px"><input data-k="fator_kwh_kwp" inputmode="decimal" value="${esc(String(d.fator_kwh_kwp).replace(".", ","))}"><button type="button" class="btn sm" id="prGeracao" title="Calcula pela cidade (dados de satélite)">Pela cidade</button></span></label>
+        <label class="f">Geração (kWh por kWp ao mês)<span style="display:flex;gap:6px"><input data-k="fator_kwh_kwp" inputmode="decimal" data-num="medida" value="${esc(N.campo(d.fator_kwh_kwp))}"><button type="button" class="btn sm" id="prGeracao" title="Calcula pela cidade (dados de satélite)">Pela cidade</button></span></label>
         ${campo("estrutura", "Estrutura")}${campo("garantia_modulo", "Garantia dos módulos", "area", 2)}${campo("garantia_inversor", "Garantia do inversor", "area", 2)}
         ${img("layout_img", "Layout projetado", "Imagem do layout dos módulos (opcional): vira uma página.")}`))
       + marca("solar", bloco("Custo da obra (planilha solar · não sai no PDF)", `
@@ -1286,7 +1331,7 @@
           <button class="btn" id="prWhatsBtn">Texto p/ WhatsApp</button><button class="btn" id="prPdf">Gerar PDF</button><button class="btn primary" id="prSalvar">Salvar</button></div></div>
       <div class="pr-ed">
         <div class="pr-form">${comum}${p.tipo === "ev" ? ev() : p.tipo === "manutencao" ? manut() : p.tipo === "analisador" ? analisador() : solar()}
-          <div class="pr-acoes">${p.id && p.status === "aceita" && !p.obra_id ? `<button class="btn" id="prObra">Virar obra</button>` : ""}${p.obra_id ? `<a class="btn ghost" href="#/obras">Ver em Obras</a>` : ""}${p.id && p.tipo !== "analisador" && ["aceita", "executada"].includes(p.status) ? `<a class="btn" href="#/laudos/proposta/${encodeURIComponent(p.id)}">Relatório técnico</a>` : ""}${p.id ? `<button class="btn ghost" id="prCopia">Duplicar</button><button class="btn ghost danger" id="prExcluir">Excluir</button>` : ""}</div></div>
+          <div class="pr-acoes">${p.id && p.status === "aceita" && !p.obra_id ? `<button class="btn" id="prObra">Virar obra</button>` : ""}${p.obra_id ? `<a class="btn" href="${window.P3.rota("obras", p.obra_id)}">Abrir a obra</a>` : ""}${p.id && p.tipo !== "analisador" && ["aceita", "executada"].includes(p.status) ? `<a class="btn" href="#/laudos/proposta/${encodeURIComponent(p.id)}">Relatório técnico</a>` : ""}${p.id ? `<button class="btn ghost" id="prCopia">Duplicar</button><button class="btn ghost danger" id="prExcluir">Excluir</button>` : ""}</div></div>
         <div class="pr-prev"><iframe id="prFrame" title="Prévia da proposta"></iframe></div>
       </div>`;
 
@@ -1296,6 +1341,7 @@
     const atualizar = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
+        if (!frame.isConnected) return; // já saiu do editor
         const y = frame.contentWindow ? frame.contentWindow.scrollY : 0;
         frame.onload = () => { ajustarZoom(); frame.contentWindow.scrollTo(0, y); };
         frame.srcdoc = montar(p);
@@ -1319,6 +1365,7 @@
           ? `${d.cliente || "Cliente"} · ${numx(c.kwp)} kWp · ${Math.round(c.mod)} módulos · ${c.linhas.map(l => l.nome.split(" (")[0]).join(" + ") || "nenhum serviço"} · ${brl(c.investimento)} · lucro ${brl(c.lucro)}`
           : p.tipo === "ev"
           ? `${d.cliente || "Cliente"} · ${c.qtd} carregador(es) · investimento ${brl(c.investimento)}${d.operacao ? ` · fixo mensal ${brl(n(d.manutencao_mensal) ? c.fixoCom : c.fixoSem)}` : ""}`
+          : soBateria(p) ? `${d.cliente || "Cliente"} · ${num(n(d.bat_qtd) || 1)} × ${numx(d.bat_kwh)} kWh de bateria · ${brl(c.investimento)}`
           : `${d.cliente || "Cliente"} · ${num(c.kwp, 2)} kWp · ${num(c.geracao)} kWh/mês · economia ${brl(c.mensal)}/mês (${Math.round(c.pct * 100)}%) · ${brl(c.investimento)} · payback ${c.payback != null ? num(c.payback, 1) + " anos" : "—"}`;
         const ec = $("#prEco", main);
         if (ec && c.eco) {
@@ -1350,7 +1397,7 @@
     $$("[data-k]", main).forEach(el => {
       el.oninput = el.onchange = () => {
         const k = el.dataset.k;
-        d[k] = el.type === "checkbox" ? el.checked : NUMS.has(k) ? n(el.value) : OPCIONAL.has(k) ? (el.value.trim() === "" ? "" : n(el.value)) : el.value;
+        d[k] = el.type === "checkbox" ? el.checked : NUMS.has(k) ? lerNum(el) : OPCIONAL.has(k) ? (el.value.trim() === "" ? "" : lerNum(el)) : el.value;
         sujo = true; atualizar();
         if (k === "pag_separado" && p.tipo === "ev") desenharInv();
         if (k === "instalacao") ajustarGeracao();
@@ -1373,9 +1420,9 @@
     // Linhas do investimento (EV): descrição, detalhe e valor.
     const desenharInv = () => {
       const box = $("#prInv", main); if (!box) return;
-      box.innerHTML = `<div class="pr-inv-t">Investimento</div>${d.investimento.map((l, i) => `<div class="pr-inv"><input data-i="${i}" data-c="descricao" value="${esc(l.descricao)}" placeholder="Item" aria-label="Item"><input data-i="${i}" data-c="detalhe" value="${esc(l.detalhe)}" placeholder="Detalhe (opcional)" aria-label="Detalhe"><input data-i="${i}" data-c="valor" inputmode="decimal" value="${esc(String(l.valor || "").replace(".", ","))}" placeholder="R$" aria-label="Valor"><button type="button" class="btn ghost sm" data-del="${i}" aria-label="Tirar linha">✕</button></div>${d.pag_separado ? `<div class="pr-inv pr-inv2"><input data-i="${i}" data-c="avista" inputmode="decimal" value="${esc(String(l.avista ?? "").replace(".", ","))}" placeholder="À vista (vazio = valor)" aria-label="À vista"><input data-i="${i}" data-c="parcelas" value="${esc(l.parcelas || "")}" placeholder="Parcelas (ex.: 3, 6)" aria-label="Parcelas"><input data-i="${i}" data-c="juros" inputmode="decimal" value="${esc(String(l.juros ?? "").replace(".", ","))}" placeholder="Acréscimo %" aria-label="Acréscimo"><span></span></div>` : ""}`).join("")}
+      box.innerHTML = `<div class="pr-inv-t">Investimento</div>${d.investimento.map((l, i) => `<div class="pr-inv"><input data-i="${i}" data-c="descricao" value="${esc(l.descricao)}" placeholder="Item" aria-label="Item"><input data-i="${i}" data-c="detalhe" value="${esc(l.detalhe)}" placeholder="Detalhe (opcional)" aria-label="Detalhe"><input data-i="${i}" data-c="valor" inputmode="decimal" data-num="dinheiro" value="${esc(N.campo(l.valor || ""))}" placeholder="R$" aria-label="Valor"><button type="button" class="btn ghost sm" data-del="${i}" aria-label="Tirar linha">✕</button></div>${d.pag_separado ? `<div class="pr-inv pr-inv2"><input data-i="${i}" data-c="avista" inputmode="decimal" data-num="dinheiro" value="${esc(N.campo(l.avista))}" placeholder="À vista (vazio = valor)" aria-label="À vista"><input data-i="${i}" data-c="parcelas" value="${esc(l.parcelas || "")}" placeholder="Parcelas (ex.: 3, 6)" aria-label="Parcelas"><input data-i="${i}" data-c="juros" inputmode="decimal" data-num="medida" value="${esc(N.campo(l.juros))}" placeholder="Acréscimo %" aria-label="Acréscimo"><span></span></div>` : ""}`).join("")}
         <button type="button" class="btn sm" id="prInvMais">+ Linha</button> <b style="margin-left:8px">Total: <span id="prInvTot">${brl(calcEv(d).investimento)}</span></b>`;
-      $$("[data-i]", box).forEach(el => el.oninput = () => { const l = d.investimento[Number(el.dataset.i)]; l[el.dataset.c] = el.dataset.c === "valor" || el.dataset.c === "juros" ? n(el.value) : el.dataset.c === "avista" ? (el.value.trim() === "" ? "" : n(el.value)) : el.value; $("#prInvTot", box).textContent = brl(calcEv(d).investimento); sujo = true; atualizar(); });
+      $$("[data-i]", box).forEach(el => el.oninput = () => { const l = d.investimento[Number(el.dataset.i)]; l[el.dataset.c] = el.dataset.c === "valor" || el.dataset.c === "juros" ? lerNum(el) : el.dataset.c === "avista" ? (el.value.trim() === "" ? "" : lerNum(el)) : el.value; $("#prInvTot", box).textContent = brl(calcEv(d).investimento); sujo = true; atualizar(); });
       $$("[data-del]", box).forEach(b => b.onclick = () => { d.investimento.splice(Number(b.dataset.del), 1); desenharInv(); sujo = true; atualizar(); });
       $("#prInvMais", box).onclick = () => { d.investimento.push({ descricao: "", detalhe: "", valor: 0 }); desenharInv(); };
     };
@@ -1385,9 +1432,9 @@
     const desenharEqs = () => {
       const box = $("#prEqs", main); if (!box) return;
       if (!Array.isArray(d.equipamentos)) d.equipamentos = [];
-      box.innerHTML = `<div class="pr-inv-t">Equipamentos a analisar</div>${d.equipamentos.map((e, i) => `<div class="pr-inv"><input data-e="${i}" data-c="nome" value="${esc(e.nome || "")}" placeholder="Equipamento (ex.: compressor 1)" aria-label="Equipamento"><input data-e="${i}" data-c="dias" inputmode="decimal" value="${esc(String(e.dias ?? "").replace(".", ","))}" placeholder="Dias" aria-label="Dias de medição"><span></span><button type="button" class="btn ghost sm" data-edel="${i}" aria-label="Tirar equipamento">✕</button></div>`).join("")}
+      box.innerHTML = `<div class="pr-inv-t">Equipamentos a analisar</div>${d.equipamentos.map((e, i) => `<div class="pr-inv"><input data-e="${i}" data-c="nome" value="${esc(e.nome || "")}" placeholder="Equipamento (ex.: compressor 1)" aria-label="Equipamento"><input data-e="${i}" data-c="dias" inputmode="decimal" data-num="dinheiro" value="${esc(N.campo(e.dias))}" placeholder="Dias" aria-label="Dias de medição"><span></span><button type="button" class="btn ghost sm" data-edel="${i}" aria-label="Tirar equipamento">✕</button></div>`).join("")}
         <button type="button" class="btn sm" id="prEqMais">+ Equipamento</button>`;
-      $$("[data-e]", box).forEach(el => el.oninput = () => { const e = d.equipamentos[Number(el.dataset.e)]; e[el.dataset.c] = el.dataset.c === "dias" ? n(el.value) : el.value; sujo = true; atualizar(); });
+      $$("[data-e]", box).forEach(el => el.oninput = () => { const e = d.equipamentos[Number(el.dataset.e)]; e[el.dataset.c] = el.dataset.c === "dias" ? lerNum(el) : el.value; sujo = true; atualizar(); });
       $$("[data-edel]", box).forEach(b => b.onclick = () => { d.equipamentos.splice(Number(b.dataset.edel), 1); desenharEqs(); sujo = true; atualizar(); });
       $("#prEqMais", box).onclick = () => { d.equipamentos.push({ nome: "", dias: 1 }); desenharEqs(); sujo = true; atualizar(); const ins = $$("[data-c='nome']", box); if (ins.length) ins[ins.length - 1].focus(); };
     };
@@ -1409,7 +1456,7 @@
       const box = $("#prInversor", main); if (!box) return;
       box.innerHTML = `${invCampos(d)}<div id="prInvCompat"></div>`;
       $$("[data-inv]", box).forEach(el => { el[el.tagName === "SELECT" ? "onchange" : "oninput"] = () => {
-        d[el.dataset.inv] = el.tagName === "SELECT" ? el.value : n(el.value);
+        d[el.dataset.inv] = el.tagName === "SELECT" ? el.value : lerNum(el);
         // Mexeu num número: deixa de ser o modelo cadastrado.
         if (d.inv_preset) { d.inv_preset = ""; d.inv_por_fase = ""; const sm = $("#prInvModelo", box); if (sm) sm.value = ""; }
         sujo = true; resumoCargas(); atualizar();
@@ -1455,9 +1502,9 @@
     const desenharCargas = () => {
       const box = $("#prCargas", main); if (!box) return;
       if (!Array.isArray(d.cargas)) d.cargas = [];
-      const v = x => esc(String(x ?? "").replace(".", ","));
+      const v = x => esc(N.campo(x));
       // Motores: como parte (direta, soft-starter, inversor de frequência) e Ip/In editável.
-      const partidaBox = (c, i) => !(n(c.partida) > 1 || c.metodo) ? "" : `<select data-cmet="${i}" aria-label="Como o motor parte" title="Como o motor parte">${Object.entries(METODOS).map(([key, r]) => `<option value="${key}"${(c.metodo || "direta") === key ? " selected" : ""}>${r}</option>`).join("")}</select><span class="pr-carga-un pr-carga-ip"><input data-ci="${i}" data-cc="partida" inputmode="decimal" value="${v(c.partida)}" aria-label="Corrente de partida (vezes a nominal)" title="Corrente de partida ÷ corrente nominal (Ip/In). Confira na placa ou na folha de dados do motor."><i>×</i></span>`;
+      const partidaBox = (c, i) => !(n(c.partida) > 1 || c.metodo) ? "" : `<select data-cmet="${i}" aria-label="Como o motor parte" title="Como o motor parte">${Object.entries(METODOS).map(([key, r]) => `<option value="${key}"${(c.metodo || "direta") === key ? " selected" : ""}>${r}</option>`).join("")}</select><span class="pr-carga-un pr-carga-ip"><input data-ci="${i}" data-cc="partida" data-num="medida" inputmode="decimal" value="${v(c.partida)}" aria-label="Corrente de partida (vezes a nominal)" title="Corrente de partida ÷ corrente nominal (Ip/In). Confira na placa ou na folha de dados do motor."><i>×</i></span>`;
       box.innerHTML = `${d.cargas.length ? `<div class="pr-carga pr-carga-h"><span>Aparelho</span><span>Qtd</span><span>Potência</span><span>Horas</span><span title="Parte do tempo em que o aparelho puxa energia (compressor liga e desliga)">% uso</span><span title="1 = liga junto com as outras cargas da mesma etapa; 2 = só depois da etapa 1 terminar">Etapa</span><span></span></div>` : ""}
         ${d.cargas.map((c, i) => `<div class="pr-carga">
           <span class="pr-carga-nome"><input data-ci="${i}" data-cc="nome" value="${esc(c.nome || "")}" aria-label="Aparelho">${cvBox(c, i)}${(() => {
@@ -1465,11 +1512,11 @@
             const sel = rotuloVar(a, n(c.w));
             return `<select data-cvar="${i}" aria-label="Variação de ${esc(a.nome)}">${a.var.map(x => `<option value="${x[1]}"${x[0] === sel ? " selected" : ""}>${esc(x[0])}${/W$/.test(x[0]) ? "" : ` · ${num(x[1])} W`}</option>`).join("")}${sel ? "" : `<option value="" selected>Outra · ${num(n(c.w))} W</option>`}</select>`;
           })()}${partidaBox(c, i)}${kwhTxt(c)}</span>
-          <input data-ci="${i}" data-cc="qtd" inputmode="decimal" value="${v(c.qtd)}" aria-label="Quantidade">
-          <span class="pr-carga-un"><input data-ci="${i}" data-cc="${n(c.fbtu) ? "btu" : "w"}" inputmode="decimal" value="${v(n(c.fbtu) ? c.btu : c.w)}" aria-label="${n(c.fbtu) ? "BTU" : "Watts"}"><i>${n(c.fbtu) ? "BTU" : "W"}</i></span>
-          <input data-ci="${i}" data-cc="h" inputmode="decimal" value="${v(c.h)}" aria-label="Horas ligado na falta">
-          <input data-ci="${i}" data-cc="uso" inputmode="decimal" value="${v(c.uso)}" aria-label="% do tempo puxando energia">
-          <input data-ci="${i}" data-cc="fase" inputmode="numeric" value="${v(n(c.fase) || 1)}" aria-label="Etapa (ordem de uso: 1 liga junto; 2 depois da 1)" title="1 = liga junto com as outras da etapa 1; 2 = só depois da etapa 1">
+          <input data-ci="${i}" data-cc="qtd" data-num="dinheiro" inputmode="decimal" value="${v(c.qtd)}" aria-label="Quantidade">
+          <span class="pr-carga-un"><input data-ci="${i}" data-cc="${n(c.fbtu) ? "btu" : "w"}" data-num="dinheiro" inputmode="decimal" value="${v(n(c.fbtu) ? c.btu : c.w)}" aria-label="${n(c.fbtu) ? "BTU" : "Watts"}"><i>${n(c.fbtu) ? "BTU" : "W"}</i></span>
+          <input data-ci="${i}" data-cc="h" data-num="medida" inputmode="decimal" value="${v(c.h)}" aria-label="Horas ligado na falta">
+          <input data-ci="${i}" data-cc="uso" data-num="medida" inputmode="decimal" value="${v(c.uso)}" aria-label="% do tempo puxando energia">
+          <input data-ci="${i}" data-cc="fase" data-num="dinheiro" inputmode="numeric" value="${v(n(c.fase) || 1)}" aria-label="Etapa (ordem de uso: 1 liga junto; 2 depois da 1)" title="1 = liga junto com as outras da etapa 1; 2 = só depois da etapa 1">
           <button type="button" class="btn ghost sm" data-cdel="${i}" aria-label="Tirar aparelho">✕</button></div>`).join("")}
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 2px"><select id="prCargaAdd" aria-label="Adicionar aparelho"><option value="">+ Adicionar aparelho…</option><optgroup label="Residencial e geral">${APARELHOS.map((a, j) => `<option value="a${j}">${esc(a.nome)}${a.btu ? " (BTU)" : ` · ${num(a.w)} W`}</option>`).join("")}</optgroup><optgroup label="Leiteria">${LEITERIA.map((a, j) => `<option value="l${j}">${esc(a.nome)}${a.var ? ` · ${a.var.map(x => x[0]).join(" / ")}` : ` · ${num(a.w)} W`}</option>`).join("")}</optgroup><optgroup label="Personalizado"><option value="m">Motor em CV (você digita os cavalos)</option></optgroup></select>
           ${d.cargas.length ? `<span class="muted" style="font-size:12px">Horas = tempo ligado durante a falta de energia.</span>` : ""}</div>
@@ -1477,7 +1524,7 @@
         ${d.cargas.length ? PREMISSAS_ARRANQUE : ""}`;
       $$("[data-ci]", box).forEach(el => el.oninput = () => {
         const c = d.cargas[Number(el.dataset.ci)], k = el.dataset.cc;
-        c[k] = k === "nome" ? el.value : n(el.value);
+        c[k] = k === "nome" ? el.value : lerNum(el);
         if (k === "partida" && (c.metodo || "direta") === "direta") c.pdir = c.partida;
         sujo = true; resumoCargas(); atualizar();
       });
@@ -1491,7 +1538,7 @@
         c.w = w; sujo = true; desenharCargas(); atualizar();
       });
       $$("[data-cvi]", box).forEach(el => el.onchange = () => {
-        const c = d.cargas[Number(el.dataset.cvi)], cv = n(el.value); if (!c || !cv) return;
+        const c = d.cargas[Number(el.dataset.cvi)], cv = N.valor(el.value, "medida"); if (!c || !cv) return;
         if (!c.nome || /^Motor /.test(c.nome)) c.nome = `Motor ${numx(cv)} CV`;
         c.cv = cv; c.w = Math.round(cv * W_POR_CV); sujo = true; desenharCargas(); atualizar();
       });
@@ -1523,7 +1570,7 @@
       d.valor_equip = r2(n(d.c_kit));
       if (p.tipo === "bateria") d.valor_bateria = r2(n(d.c_bateria));
       d.valor_impl = r2(Math.max(0, os.sugerido - d.valor_equip - (p.tipo === "bateria" ? d.valor_bateria : 0)));
-      for (const k of ["valor_equip", "valor_impl", "valor_bateria"]) { const el = $(`[data-k="${k}"]`, main); if (el) el.value = String(d[k] ?? "").replace(".", ","); }
+      for (const k of ["valor_equip", "valor_impl", "valor_bateria"]) { const el = $(`[data-k="${k}"]`, main); if (el) el.value = N.campo(d[k]); }
       sujo = true; atualizar(); toast(`Preço pela planilha: ${brl(os.sugerido)}.`, "ok");
     };
     // Telhado × solo: usa a geração da cidade (se já buscou) ou o padrão da planilha da P3.
@@ -1532,12 +1579,12 @@
       const daCidade = n(d["ger_" + k]);
       if (daCidade) d.fator_kwh_kwp = daCidade;
       else if (!n(d.fator_kwh_kwp) || [105, GER_PADRAO[outra]].includes(n(d.fator_kwh_kwp))) d.fator_kwh_kwp = GER_PADRAO[k];
-      const el = $('[data-k="fator_kwh_kwp"]', main); if (el) el.value = String(d.fator_kwh_kwp).replace(".", ",");
+      const el = $('[data-k="fator_kwh_kwp"]', main); if (el) el.value = N.campo(d.fator_kwh_kwp);
       atualizar();
     };
     // Grupo A × B: mostra só os campos do grupo escolhido.
     const mostrarGrupo = () => { $$("[data-g], [data-gb]", main).forEach(l => { l.style.display = (l.dataset.g || l.dataset.gb) === (d.grupo || "B") ? "" : "none"; }); };
-    const poe = (k, v) => { const el = $(`[data-k="${k}"]`, main); if (el) el.value = typeof v === "number" ? String(v).replace(".", ",") : (v ?? ""); };
+    const poe = (k, v) => { const el = $(`[data-k="${k}"]`, main); if (el) el.value = typeof v === "number" ? N.campo(v) : (v ?? ""); };
     // Fatura da Copel: consumo médio do histórico (12 meses), tarifa real sem a iluminação pública e tipo de ligação.
     // "Só o custo do kWh" usa a tarifa e a iluminação, e deixa o consumo livre para projetar outro tamanho.
     const aplicarFatura = () => {
@@ -1604,7 +1651,7 @@
     const desenharUcs = () => {
       const box = $("#prUcs", main); if (!box) return;
       d.ucs = Array.isArray(d.ucs) ? d.ucs : [];
-      const inp = (i, k, ph) => `<input data-u="${i}" data-uc="${k}" value="${esc(String(d.ucs[i][k] ?? "").replace(".", ","))}" placeholder="${esc(ph)}" aria-label="${esc(ph)}">`;
+      const inp = (i, k, ph) => `<input data-u="${i}" data-uc="${k}" ${k === "nome" ? "" : `inputmode="decimal" data-num="${/^(tar|fio|demanda|rateio)/.test(k) ? "medida" : "dinheiro"}"`} value="${esc(k === "nome" ? d.ucs[i][k] : N.campo(d.ucs[i][k]))}" placeholder="${esc(ph)}" aria-label="${esc(ph)}">`;
       box.innerHTML = d.ucs.map((u, i) => `<div class="pr-bloco" style="padding:8px 10px;margin-bottom:6px"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px">
           ${inp(i, "nome", "Nome da UC")}<select data-u="${i}" data-uc="grupo" aria-label="Grupo">${opts([["B", "Grupo B"], ["A", "Grupo A"]], u.grupo || "B")}</select>
           ${(u.grupo || "B") === "A" ? inp(i, "consumo_fp", "Consumo fora de ponta (kWh)") + inp(i, "consumo_p", "Consumo ponta (kWh)") + inp(i, "demanda_kw", "Demanda (kW)") + inp(i, "tar_fp", "Tarifa fp (vazio = principal)") + inp(i, "tar_p", "Tarifa p (vazio = principal)")
@@ -1613,7 +1660,7 @@
         </div><p style="margin:4px 0 0"><button type="button" class="btn ghost sm danger" data-utira="${i}">Tirar</button></p></div>`).join("") + `<button type="button" class="btn sm" id="prUcMais">+ Unidade consumidora</button>`;
       $$("[data-uc]", box).forEach(el => { el.oninput = el.onchange = () => {
         const u = d.ucs[Number(el.dataset.u)], k = el.dataset.uc;
-        u[k] = ["nome", "grupo", "fase"].includes(k) ? el.value : (el.value.trim() === "" ? "" : n(el.value));
+        u[k] = ["nome", "grupo", "fase"].includes(k) ? el.value : (el.value.trim() === "" ? "" : lerNum(el));
         sujo = true; atualizar(); if (k === "grupo") desenharUcs();
       }; });
       $$("[data-utira]", box).forEach(b => b.onclick = () => { d.ucs.splice(Number(b.dataset.utira), 1); sujo = true; desenharUcs(); atualizar(); });
@@ -1629,22 +1676,25 @@
         d.ger_telhado = Math.round((r.telhado ? r.telhado.anual : r.anual * 1300 / 1450) / 12 * 10) / 10;
         d.ger_solo = Math.round((r.solo ? r.solo.anual : r.anual) / 12 * 10) / 10;
         d.fator_kwh_kwp = d.instalacao === "solo" ? d.ger_solo : d.ger_telhado;
-        $('[data-k="fator_kwh_kwp"]', main).value = String(d.fator_kwh_kwp).replace(".", ",");
+        poe("fator_kwh_kwp", d.fator_kwh_kwp);
         toast(`${r.local}: telhado ${num(d.ger_telhado, 1)} e solo ${num(d.ger_solo, 1)} kWh por kWp ao mês. Usando ${d.instalacao === "solo" ? "solo" : "telhado"}.`, "ok"); sujo = true; atualizar();
       } catch (e) { toast(e.message, "bad"); }
       finally { g.disabled = false; g.textContent = "Pela cidade"; }
     };
 
+    // Proposta nova que ganhou endereço: entra no lugar de "nova" no histórico (Voltar vai para a lista).
+    const irPara = novo => location.replace(window.P3.rota("propostas", novo));
     const salvar = async () => {
+      window.P3_OBRAS.conferirNumeros(main);
       const c = calc(p);
       const corpo = { tipo: p.tipo, cliente: d.cliente || null, cidade: d.cidade || null, vendedor: (VENDEDORES[d.vendedor] || {}).nome || null, status: $("#prStatus", main).value, valor_total: c.investimento, dados: d };
-      if (!p.id) corpo.numero = await numeroNovo();
-      const r = p.id ? await api(`propostas/${encodeURIComponent(p.id)}`, { method: "PUT", body: corpo }) : await api("propostas", { method: "POST", body: corpo });
-      sujo = false; return r;
+      sujo = false; gravando = true; // o que for digitado enquanto grava volta a contar como não salvo
+      try { return p.id ? await api(`propostas/${encodeURIComponent(p.id)}`, { method: "PUT", body: corpo }) : await criarNumerado("propostas", "P3", corpo); }
+      catch (e) { sujo = true; throw e; } finally { gravando = false; }
     };
     $("#prSalvar", main).onclick = async e => {
       const b = e.currentTarget; b.disabled = true;
-      try { const r = await salvar(); toast("Proposta salva.", "ok"); if (!p.id) return window.P3.go(`#/propostas/${encodeURIComponent(r.id)}`); editor(main, p.id); }
+      try { const r = await salvar(); toast("Proposta salva.", "ok"); if (!ainda()) return; if (sujo) { p.id = r.id; p.numero = r.numero; } else if (!p.id) irPara(r.id); else editor(main, p.id); }
       catch (err) { toast(err.message, "bad"); } finally { b.disabled = false; }
     };
     $("#prStatus", main).onchange = () => { sujo = true; };
@@ -1653,7 +1703,7 @@
       try {
         if (sujo || !p.id) {
           const r = await salvar();
-          if (!p.id) { p.id = r.id; p.numero = r.numero; history.replaceState(null, "", `#/propostas/${encodeURIComponent(r.id)}`); window.P3.state.params = [r.id]; }
+          if (!p.id) { p.id = r.id; p.numero = r.numero; if (ainda()) irPara(r.id); }
         }
       } catch (err) { return toast(err.message, "bad"); }
       toast("Na janela de impressão, escolha \"Salvar como PDF\".", "ok"); imprimir(p);
@@ -1663,40 +1713,53 @@
       const c = calc(p);
       const tipoObra = p.tipo === "manutencao" ? "Manutenção" : p.tipo === "analisador" ? "Outros" : p.tipo === "ev" ? (d.corrente === "DC" ? "Eletroposto DC" : "Carregador EV comercial") : c.kwp >= 75 ? "Usina solar" : "Sistema solar residencial";
       if (!await confirmar("Virar obra", `Cria a obra "${esc(d.cliente || p.numero)}" (${esc(tipoObra)}) com venda de ${brl(c.investimento)} na tela Obras. Continuar?`, "Criar obra")) return;
+      obra.disabled = true;
       try {
-        const corpo = { nome: d.cliente || p.numero, contratante: p.tipo === "ev" ? "terceiro" : "p3", tipo: tipoObra, cidade: d.cidade, vendedor: (VENDEDORES[d.vendedor] || {}).nome, status: "andamento", modo: "simples", venda: c.investimento, kwp: p.tipo === "ev" || p.tipo === "analisador" ? null : c.kwp, custo: p.tipo === "manutencao" || p.tipo === "analisador" ? c.custoTotal : null, carregadores_dc: p.tipo === "ev" && d.corrente === "DC" ? c.qtd : null, carregadores_ac: p.tipo === "ev" && d.corrente === "AC" ? c.qtd : null, potencia_kw: p.tipo === "ev" ? n(d.potencia_kw) * c.qtd : null, data_inicio: hoje(), origem: "proposta", obs: `Gerada da proposta ${p.numero}.` };
+        // Primeiro grava o que está na tela: a obra nasce com os mesmos números da proposta.
+        if (sujo) await salvar();
+        const atual = await api(`propostas/${encodeURIComponent(p.id)}`);
+        if (atual.obra_id) { toast("Esta proposta já virou obra.", "ok"); return window.P3.go(window.P3.rota("obras", atual.obra_id)); }
+        // Obra criada antes que ficou sem a ligação (a internet caiu no meio): liga em vez de criar outra.
+        const ligadas = new Set((await leve("propostas", "id,obra_id")).map(x => x.obra_id).filter(Boolean));
+        const solta = p.numero && (await api("obras")).find(x => x.origem === "proposta" && !ligadas.has(x.id) && String(x.obs || "").includes(`Gerada da proposta ${p.numero}.`));
+        if (solta && await confirmar("Já existe uma obra", `A obra <b>${esc(solta.nome)}</b> já foi criada a partir desta proposta. Ligar as duas?`, "Ligar")) {
+          await api(`propostas/${encodeURIComponent(p.id)}`, { method: "PUT", body: { obra_id: solta.id } });
+          toast("Proposta ligada à obra.", "ok"); return window.P3.go(window.P3.rota("obras", solta.id));
+        }
+        if (solta) return; // sem ligar, não cria uma segunda obra da mesma proposta
+        const corpo = { nome: d.cliente || p.numero, contratante: p.tipo === "ev" ? "terceiro" : "p3", tipo: tipoObra, cidade: d.cidade, vendedor: (VENDEDORES[d.vendedor] || {}).nome, status: "andamento", modo: "simples", venda: c.investimento, kwp: p.tipo === "ev" || p.tipo === "analisador" ? null : c.kwp, custo: p.tipo === "manutencao" || p.tipo === "analisador" ? c.custoTotal || null : null, carregadores_dc: p.tipo === "ev" && d.corrente === "DC" ? c.qtd : null, carregadores_ac: p.tipo === "ev" && d.corrente === "AC" ? c.qtd : null, potencia_kw: p.tipo === "ev" ? n(d.potencia_kw) * c.qtd : null, data_inicio: hoje(), origem: "proposta", obs: `Gerada da proposta ${p.numero}.` };
         // Solar: a obra já nasce com o orçamento detalhado da planilha de obra solar e o valor da proposta como contratado.
         const os = (p.tipo === "solar" || p.tipo === "bateria") && !soBateria(p) && obraSolar(d, p.tipo);
-        if (os) Object.assign(corpo, { modo: "detalhado", itens: os.obra.itens.filter(i => n(i.qtd) * n(i.unit)), solar: os.obra.solar, valor_contratado: c.investimento, custo: os.c.custo });
+        if (os) Object.assign(corpo, { modo: "detalhado", itens: os.obra.itens.filter(i => n(i.qtd) * n(i.unit)), solar: os.obra.solar, valor_contratado: c.investimento, custo: os.c.custo || null });
         const o = await api("obras", { method: "POST", body: corpo });
         await api(`propostas/${encodeURIComponent(p.id)}`, { method: "PUT", body: { obra_id: o.id } });
-        toast("Obra criada.", "ok"); window.P3.go("#/obras");
-      } catch (e) { toast(e.message, "bad"); }
+        toast("Obra criada.", "ok"); if (ainda()) window.P3.go(window.P3.rota("obras", o.id));
+      } catch (e) { toast(e.message, "bad"); } finally { obra.disabled = false; }
     };
     const copia = $("#prCopia", main);
     if (copia) copia.onclick = async () => {
       try {
         const nome = d.cliente ? `${d.cliente} (cópia)` : "";
-        const r = await api("propostas", { method: "POST", body: { tipo: p.tipo, cliente: nome || null, cidade: d.cidade, vendedor: p.vendedor, status: "rascunho", valor_total: calc(p).investimento, numero: await numeroNovo(), dados: { ...d, cliente: nome, data: hoje() } } });
+        window.P3_OBRAS.conferirNumeros(main);
+        const r = await criarNumerado("propostas", "P3", { tipo: p.tipo, cliente: nome || null, cidade: d.cidade, vendedor: p.vendedor, status: "rascunho", valor_total: calc(p).investimento, dados: { ...d, cliente: nome, data: hoje() } });
         toast("Cópia criada.", "ok"); window.P3.go(`#/propostas/${encodeURIComponent(r.id)}`);
       } catch (e) { toast(e.message, "bad"); }
     };
     const exc = $("#prExcluir", main);
     if (exc) exc.onclick = async () => {
       if (!await confirmar("Excluir proposta", `Excluir a proposta ${esc(p.numero || "")}${d.cliente ? ` de ${esc(d.cliente)}` : ""}?`, "Excluir")) return;
-      try { sujo = false; await api(`propostas/${encodeURIComponent(p.id)}`, { method: "DELETE" }); toast("Proposta excluída.", "ok"); window.P3.go("#/propostas"); }
+      try { await api(`propostas/${encodeURIComponent(p.id)}`, { method: "DELETE" }); sujo = false; toast("Proposta excluída.", "ok"); window.P3.go("#/propostas"); }
       catch (e) { toast(e.message, "bad"); }
     };
-    // Avisa antes de sair da tela com mudanças não salvas.
-    window.onbeforeunload = () => sujo ? true : undefined;
-    const aoSair = () => { if (!location.hash.startsWith("#/propostas/")) { window.onbeforeunload = null; window.removeEventListener("hashchange", aoSair); if (sujo) toast("A proposta tinha mudanças não salvas.", "bad"); } };
-    window.addEventListener("hashchange", aoSair);
-    window.addEventListener("resize", ajustarZoom);
+    aoRedimensionar(ajustarZoom);
     atualizar();
   }
 
+  // Ajuste da prévia ao tamanho da janela: vale só para o editor aberto (não acumula um a cada proposta).
+  let ajuste = null;
+  const aoRedimensionar = fn => { if (ajuste) window.removeEventListener("resize", ajuste); ajuste = fn; window.addEventListener("resize", fn); };
   // Peças do visual da P3 usadas também pelos relatórios técnicos (views-laudos.js).
   const imprimirHtml = (html, titulo) => { const f = document.createElement("iframe"); f.style.cssText = "position:fixed;width:0;height:0;border:0;left:-9999px"; f.onload = () => { const t = document.title; document.title = titulo; f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => { document.title = t; f.remove(); }, 60000); }; f.srcdoc = html; document.body.appendChild(f); };
-  window.P3_PROPOSTA = { montar, calcSolar, calcEv, calc, dadosDe, textoWhats, visual: { CSS, LOGO, topo, pe, capa, contato, empresa, imagem, imprimirHtml, VENDEDORES, CNPJ, dataLonga, mesAno, numx, num, linhas, hoje } };
+  window.P3_PROPOSTA = { montar, calcSolar, calcEv, calc, dadosDe, textoWhats, vencida, leve, criarNumerado, visual: { aoRedimensionar, CSS, LOGO, topo, pe, capa, contato, empresa, imagem, imprimirHtml, VENDEDORES, CNPJ, dataLonga, mesAno, numx, num, linhas, hoje } };
   window.P3.register("propostas", { render });
 })();

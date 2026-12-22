@@ -18,9 +18,9 @@
       economia         = conta hoje − (Copel com usina + arrendamento)
 */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(require("./motor"));
-  else root.P3_PROJECAO = factory(root.P3_MOTOR);
-})(typeof self !== "undefined" ? self : this, function (motor) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./motor"), require("./numeros"));
+  else root.P3_PROJECAO = factory(root.P3_MOTOR, root.P3_NUM);
+})(typeof self !== "undefined" ? self : this, function (motor, numeros) {
   "use strict";
   const n = v => Number(v) || 0;
   const r2 = v => Math.round(n(v) * 100) / 100;
@@ -29,6 +29,16 @@
   const MINIMO = { monofasico: 30, bifasico: 50, trifasico: 100 };
   // Fio B Copel B3 sem tributos, tirado da fatura GD II da Torre Valencia (TUSD 0,457170 × crédito 0,328431, 60%).
   const FIOB_PADRAO = { valor: 0.214565, fonte: "fatura GD II Copel de ago/2026 (tarifa vigente desde jun/2026)" };
+
+  // Como ler cada campo digitado: em "dinheiro" 6.000 é seis mil; em "medida" (kWp, %, R$/kWh) 5.445 é 5,445.
+  const CAMPOS = { valorFixo: "dinheiro", geracaoUsina: "dinheiro", saldoInicial: "dinheiro", cuIP: "dinheiro", cuOutros: "dinheiro", imFixo: "dinheiro",
+    valorKwh: "medida", imKwh: "medida", fioBBase: "medida", kwp: "medida", desconto: "medida", cobertura: "medida", perdas: "medida", ajusteGeracao: "medida", reajusteTarifa: "medida", imImposto: "medida" };
+  // Campo digitado → número. Vazio vira ""; o que não for número fica como está, para a tela avisar.
+  function lerCampo(campo, v) {
+    const x = CAMPOS[campo] ? numeros.ler(v, CAMPOS[campo]) : v;
+    return x === null ? "" : Number.isNaN(x) ? v : x;
+  }
+  const lerCampos = p => Object.fromEntries(Object.entries(p || {}).map(([k, v]) => [k, lerCampo(k, v)]));
 
   const item = (f, re) => (f.itens || []).find(i => re.test(i.desc) && i.qtd > 0);
 
@@ -201,10 +211,12 @@
     anual.faltou = meses.reduce((s, m) => s + m.faltou, 0);
     // Quanto de arrendamento fixo por mês deixa o cliente com X% de economia no ano.
     const fixoPara = pct => r2(Math.max(0, (anual.valorCredito - anual.custosUsinaCliente - pct * anual.hoje) / meses.length));
+    // R$ por kWh compensado que zera a economia do ano: o crédito menos os custos da usina que o cliente paga.
+    const empateKwh = anual.compensado ? Math.max(0, anual.valorCredito - anual.custosUsinaCliente) / anual.compensado : 0;
     const media = { consumo: anual.consumo / meses.length, compensado: anual.compensado / meses.length, economia: anual.economia / meses.length, arrendamento: anual.arrendamento / meses.length };
     return {
       params: p, contas: cs.map(c => ({ uc: c.uc, titular: c.titular, apelido: c.apelido, referencia: c.f.referencia, tarifas: c.t, consumoMedio: c.cons.reduce((s, m) => s + n(m.kwh), 0) / c.cons.length })),
-      meses, anual, media, faixas: [0, 0.1, 0.15, 0.2, 0.25, 0.3].map(x => ({ economiaPct: x, arrendamentoFixo: fixoPara(x) })),
+      meses, anual, media, empateKwh, faixas: [0, 0.1, 0.15, 0.2, 0.25, 0.3].map(x => ({ economiaPct: x, arrendamentoFixo: fixoPara(x) })),
       piorMes: meses.reduce((a, m) => (!a || m.economia < a.economia ? m : a), null), melhorMes: meses.reduce((a, m) => (!a || m.economia > a.economia ? m : a), null)
     };
   }
@@ -225,11 +237,6 @@
     const total = arrend + copel;
     return { pctFioB: t.pctFioB, tarifaCheia: t.tarifa, fioB, pisCofins, icmsTusd, impostos: pisCofins + icmsTusd, copel, arrendamento: arrend,
       usina, margemP3: A.intermediacao ? arrend - usina : 0, total, semMargem: usina + copel, economia: t.tarifa - total, economiaPct: t.tarifa ? (t.tarifa - total) / t.tarifa : 0 };
-  }
-
-  // Mesma projeção nos anos da transição do Fio B (a economia cai conforme o % não compensado sobe).
-  function porAno(contas, p, anos) {
-    return (anos || [2026, 2027, 2028]).map(ano => ({ ano, pctFioB: pctFioB(ano), ...(({ anual }) => ({ anual }))(projetar(contas, { ...p, ano })) }));
   }
 
   // Ano a ano com a usina alocada ao cliente: cada ano começa com o saldo de créditos que sobrou do ano
@@ -274,5 +281,5 @@
     return { meses: Array.from({ length: 12 }, (_, i) => Math.round(ultimo.has(i + 1) ? ultimo.get(i + 1).kwh : media)), conhecidos: ultimo.size, media: Math.round(media) };
   }
 
-  return { projetar, porAno, porAnos, custoKwh, tarifas, fioBDaBase, pctFioB, FIOB_PADRAO, MINIMO, FATOR_PR, porPotencia, historicoUsina };
+  return { projetar, CAMPOS, lerCampo, lerCampos, porAnos, custoKwh, tarifas, fioBDaBase, pctFioB, FIOB_PADRAO, MINIMO, FATOR_PR, porPotencia, historicoUsina };
 });

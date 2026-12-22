@@ -1,7 +1,7 @@
 // Acessos: logins dos donos e clientes ao portal, da engenharia (tela de obras), e os relatórios publicados para cada um.
 (function () {
   "use strict";
-  const { esc, $, $$, api, toast, opts, modal, confirmar, formData, db, badge } = window.P3;
+  const { esc, $, $$, api, toast, opts, modal, confirmar, formData, db, badge, ver, lk, rota } = window.P3;
   const quando = iso => iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "nunca";
   const endereco = () => `${location.origin}${location.pathname.replace(/[^/]*$/, "")}login.html`;
 
@@ -19,22 +19,24 @@
     main.innerHTML = `<div class="head"><div><p class="kicker">Controle</p><h1>Acessos</h1><p>Logins dos donos e clientes ao portal (só veem os relatórios que você publicar) e da engenharia (só a tela de obras e demandas, sem valores).</p></div>
       <div class="actions"><button class="btn primary" id="novo">+ Novo acesso</button></div></div><div class="card" id="corpoAcessos"><p class="muted">Carregando…</p></div>`;
     $("#novo").onclick = () => novo(main);
+    const ainda = window.P3.vez();
     let logins, pubs;
     try { [logins, pubs] = await Promise.all([api("acessos", { method: "POST", body: { acao: "listar" } }), api("publicacoes")]); }
-    catch (e) { if ($("#corpoAcessos")) $("#corpoAcessos").innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
-    if (!$("#corpoAcessos")) return; // saiu da tela enquanto carregava
-    const D = db();
-    const nomeDe = x => x.dono_id ? (D.by.donos.get(x.dono_id) || {}).nome : (D.by.clientes.get(x.cliente_id) || {}).nome;
+    catch (e) { if (ainda() && $("#corpoAcessos")) $("#corpoAcessos").innerHTML = `<div class="note bad">Não consegui carregar os acessos: ${esc(e.message)} <button class="btn sm" onclick="P3.refresh()">Tentar de novo</button></div>`; return; }
+    if (!ainda() || !$("#corpoAcessos")) return; // saiu da tela enquanto carregava
+    if (!Array.isArray(logins)) logins = [];
+    const quem = x => (x.dono_id ? ver.dono(x.dono_id, undefined) : x.cliente_id ? ver.cliente(x.cliente_id, undefined) : esc(x.nome || "—"));
+    const periodo = p => (p.de === p.ate ? p.ate : `${p.de}..${p.ate}`);
     $("#corpoAcessos").outerHTML = `
       <div class="card"><h2>Logins</h2>
       ${logins.length ? `<div class="table-wrap" style="box-shadow:none"><table><thead><tr><th>Pessoa</th><th>Tipo</th><th>E-mail</th><th>Último acesso</th><th>Situação</th><th></th></tr></thead><tbody>
-      ${logins.map(l => `<tr><td><b>${esc(nomeDe(l) || l.nome || "—")}</b></td><td>${l.papel === "dono" ? "Dono" : l.papel === "engenharia" ? "Engenharia" : "Cliente"}</td><td class="mono">${esc(l.email)}</td><td>${esc(quando(l.ultimo_acesso))}${l.trocar_senha ? `<small>ainda com a senha provisória</small>` : ""}</td>
+      ${logins.map(l => `<tr><td><b>${quem(l)}</b></td><td>${l.papel === "dono" ? "Dono" : l.papel === "engenharia" ? "Engenharia" : "Cliente"}</td><td class="mono">${esc(l.email)}</td><td>${esc(quando(l.ultimo_acesso))}${l.trocar_senha ? `<small>ainda com a senha provisória</small>` : ""}</td>
         <td>${l.ativo ? badge("Ativo", "ok") : badge("Desativado", "bad")}</td>
         <td class="right"><button class="btn ghost sm" data-a="nova_senha" data-u="${esc(l.user_id)}">Nova senha</button><button class="btn ghost sm" data-a="${l.ativo ? "desativar" : "reativar"}" data-u="${esc(l.user_id)}">${l.ativo ? "Desativar" : "Reativar"}</button><button class="btn ghost sm" data-a="excluir" data-u="${esc(l.user_id)}">Excluir</button></td></tr>`).join("")}
       </tbody></table></div>` : `<p class="muted" style="margin:0">Nenhum login ainda. Use <b>+ Novo acesso</b> quando quiser liberar o portal para um dono ou cliente.</p>`}</div>
       <div class="card"><h2>Relatórios publicados no portal</h2><p class="sub">Publique pela tela <a href="#/relatorios">Relatórios</a>, no botão <b>Publicar no portal</b>.</p>
       ${pubs.length ? `<div class="table-wrap" style="box-shadow:none"><table><thead><tr><th>Para</th><th>Relatório</th><th>Publicado em</th><th></th></tr></thead><tbody>
-      ${pubs.map(p => `<tr><td><b>${esc(nomeDe(p) || "—")}</b><small>${p.tipo === "dono" ? "Dono" : "Cliente"}</small></td><td>${esc(p.titulo)}</td><td>${esc(quando(p.publicado_em))}</td><td class="right"><button class="btn ghost sm" data-retirar="${esc(p.id)}">Retirar</button></td></tr>`).join("")}
+      ${pubs.map(p => `<tr><td><b>${quem(p)}</b><small>${p.tipo === "dono" ? "Dono" : "Cliente"}</small></td><td>${lk(rota("relatorios", p.tipo, p.dono_id || p.cliente_id, periodo(p)), p.titulo, "Abrir este relatório")}</td><td>${esc(quando(p.publicado_em))}</td><td class="right"><button class="btn ghost sm" data-retirar="${esc(p.id)}">Retirar</button></td></tr>`).join("")}
       </tbody></table></div>` : `<p class="muted" style="margin:0">Nada publicado ainda.</p>`}</div>`;
 
     const textos = {

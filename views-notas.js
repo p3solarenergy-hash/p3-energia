@@ -6,73 +6,45 @@
 // A tela lembra o que falta emitir, guarda o arquivo de cada uma e deixa o texto pronto para o contador.
 (function () {
   "use strict";
-  const { esc, $, $$, fmt, api, toast, opts, modal, confirmar, formData, kpi, badge, db, nomeUsina, nomeCliente, nomeDono, M } = window.P3;
-  const n = v => { if (v == null || v === "") return 0; if (typeof v === "number") return v; let s = String(v).trim().replace(/[R$\s]/g, ""); if (/,/.test(s)) s = s.replace(/\./g, "").replace(",", "."); else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ""); const x = Number(s); return Number.isFinite(x) ? x : 0; };
+  const { esc, $, $$, fmt, api, toast, opts, modal, confirmar, formData, kpi, badge, db, nomeUsina, nomeCliente, M, num, ver, rota, lk } = window.P3;
+  const F = window.P3_FECHAR, FC = window.P3_FECH_CARDS, dados = F.dados;
+  const n = v => num.valor(v), pct = v => num.valor(v, "medida");
   const r2 = v => Math.round(v * 100) / 100;
   const EMITENTE = { p3: "P3", dono: "Dono da usina" };
   const TIPO = { nf: "NF", boleto: "Boleto (sem NF)" };
   const SERVICO_PADRAO = "Arrendamento de usina solar fotovoltaica (geração distribuída)";
-  const AVISAR_ANTES = 5; // dias antes do dia de emitir em que o painel começa a lembrar
+  const AVISAR_ANTES = 5; // dias antes do dia de emitir em que a tela começa a lembrar
 
-  const dados = { regras: [], notas: [], carregado: false, carregando: null };
-  const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const hojeIso = window.P3.hoje;
   const vencimento = (comp, dia) => { const [a, m] = comp.split("-").map(Number); const ult = new Date(a, m, 0).getDate(); return `${comp}-${String(Math.min(dia, ult)).padStart(2, "0")}`; };
   const diasAte = iso => Math.round((new Date(iso + "T12:00:00") - new Date(hojeIso() + "T12:00:00")) / 864e5);
-  const fmtIn = v => v == null || v === "" ? "" : String(v).replace(".", ",");
   const ehBoleto = x => x && x.tipo === "boleto";
   // Usinas de uma regra/NF: a lista (várias usinas num documento só, ex.: Own the Sun 2 e 4) ou a usina antiga.
   const usinasDe = x => (Array.isArray(x.usina_ids) && x.usina_ids.length ? x.usina_ids : x.usina_id ? [x.usina_id] : []);
   const nomesUsinas = x => usinasDe(x).map(nomeUsina).join(" + ");
   // Para quem é: o cliente e as usinas.
   const alvo = x => [x.cliente_id ? nomeCliente(x.cliente_id) : "", nomesUsinas(x)].filter(Boolean).join(" · ") || "—";
+  const alvoHtml = x => [x.cliente_id ? ver.cliente(x.cliente_id) : "", usinasDe(x).map(u => ver.usina(u)).join(" + ")].filter(Boolean).join(" · ") || "—";
   const incluiUc = x => x.incluir_uc == null ? ehBoleto(x) : !!Number(x.incluir_uc);
   // Mês de referência padrão de uma nota: a competência menos o atraso do cliente (Prisma paga 2 meses depois; padrão 1).
-  const atrasoDe = clienteId => window.P3_FECH_CARDS.atrasoNf(clienteId ? db().by.clientes.get(clienteId) : null);
+  const atrasoDe = clienteId => FC.atrasoNf(clienteId ? db().by.clientes.get(clienteId) : null);
   const refPadrao = (comp, clienteId) => M.addMonths(comp, -atrasoDe(clienteId));
+  const refDe = x => x.referencia || refPadrao(x.competencia, x.cliente_id);
+  const cardDa = x => FC.cardDaNota(F.cardsDo(refDe(x)), x);
 
-  async function carregar() {
-    if (!dados.carregando) dados.carregando = Promise.all([api("nf_regras"), api("notas_fiscais")]).then(([r, nf]) => {
-      dados.regras = r; dados.notas = nf; dados.carregado = true; dados.carregando = null; marcarMenu();
-    }).catch(e => { dados.carregando = null; throw e; });
-    return dados.carregando;
-  }
-
-  // O que falta: para cada regra ativa, os meses desde que ela existe (no máximo os 3 últimos) sem lançamento.
+  // O que falta emitir, com o dia e quantos dias faltam. O mês de referência manda, como no Fechamento.
   function pendencias() {
-    const mesHoje = hojeIso().slice(0, 7), out = [];
-    for (const r of dados.regras.filter(r => r.ativo !== 0)) {
-      const inicio = String(r.criado_em || "").slice(0, 7) || mesHoje;
-      for (const comp of [M.addMonths(mesHoje, -2), M.addMonths(mesHoje, -1), mesHoje]) {
-        if (comp < inicio) continue;
-        if (dados.notas.some(x => x.regra_id === r.id && x.competencia === comp && x.status !== "cancelada")) continue;
-        const venc = r.dia ? vencimento(comp, r.dia) : null;
-        out.push({ regra: r, comp, venc, dias: venc ? diasAte(venc) : null });
-      }
-    }
-    return out.sort((a, b) => (a.venc || "0") < (b.venc || "0") ? -1 : 1);
+    return FC.aEmitir(dados.regras, dados.notas, db().clientes, hojeIso().slice(0, 7)).map(p => {
+      const venc = p.regra.dia ? vencimento(p.comp, p.regra.dia) : null;
+      return { ...p, venc, dias: venc ? diasAte(venc) : null };
+    }).sort((a, b) => (a.venc || "0").localeCompare(b.venc || "0"));
   }
-  const urgentes = () => pendencias().filter(p => p.dias == null || p.dias <= AVISAR_ANTES);
   const repassesAbertos = () => dados.notas.filter(x => x.repasse_status === "pendente" && x.status !== "cancelada");
   const quando = p => p.dias == null ? badge("Defina o dia", "info") : p.dias < 0 ? badge(`Atrasada ${-p.dias} dia(s)`, "bad") : p.dias === 0 ? badge("Emitir hoje", "warn") : badge(`Em ${p.dias} dia(s) · ${fmt.data(p.venc)}`, p.dias <= AVISAR_ANTES ? "warn" : "");
   const acao = r => ehBoleto(r) ? "Emitir boleto" : r.emitente === "dono" ? "Pegar a NF do dono" : "Emitir NF";
 
-  function marcarMenu() {
-    const el = $("#nfAlert"); if (!el) return;
-    const q = urgentes().filter(p => p.dias == null || p.dias <= 0).length + repassesAbertos().length;
-    el.hidden = !q; el.textContent = q;
-  }
-
-  // Aviso do painel (só o que vence em até 5 dias, está atrasado ou espera repasse).
-  function aviso() {
-    if (!dados.carregado) {
-      carregar().then(() => { if (window.P3.state.route === "painel" && (urgentes().length || repassesAbertos().length)) window.P3.render(); }).catch(() => {});
-      return "";
-    }
-    const u = urgentes(), rep = repassesAbertos();
-    if (!u.length && !rep.length) return "";
-    const ruim = u.some(p => p.dias != null && p.dias < 0);
-    return `<div class="note ${ruim ? "bad" : "warn"}" style="margin-bottom:14px"><b>NFs e cobranças:</b> ${u.map(p => `${esc(acao(p.regra))} · ${esc(alvo(p.regra))} (${esc(fmt.mes(p.comp))}) — ${p.dias == null ? "defina o dia" : p.dias < 0 ? `atrasada ${-p.dias} dia(s)` : p.dias === 0 ? "hoje" : `dia ${fmt.data(p.venc)}`}`).join("; ")}${u.length && rep.length ? ". " : ""}${rep.length ? `${rep.length} repasse(s) ao dono a fazer` : ""}. <a href="#/notas">Abrir →</a></div>`;
-  }
+  // Número do menu: o que já venceu (ou não tem dia definido) e os repasses a fazer.
+  const contar = () => pendencias().filter(p => p.dias == null || p.dias <= 0).length + repassesAbertos().length;
 
   // ───────── cálculos ─────────
   function gestaoDa(usinaId, valor) {
@@ -82,14 +54,14 @@
     return 0;
   }
   // NF que a P3 emite por inteiro: valor − gestão − custo da NF (% sobre o valor). Ex.: 5.000 − 500 − 6% (300) = 4.200.
-  const repasseNf = (valor, gestao, pct) => { const custo = r2(n(valor) * n(pct) / 100); return { custo, liquido: Math.max(0, r2(n(valor) - n(gestao) - custo)) }; };
+  const repasseNf = (valor, gestao, custoPct) => { const custo = r2(n(valor) * pct(custoPct) / 100); return { custo, liquido: Math.max(0, r2(n(valor) - n(gestao) - custo)) }; };
 
   // Valor projetado pelo fechamento do mês de referência, para as usinas escolhidas (vazio = todas as do cliente):
   //  • arrendamento: a parte do cliente (ou o arrendamento inteiro da usina, se não há cliente);
   //  • custos da UC: a parte nas faturas das UCs geradoras — entram no boleto por padrão e na NF só se marcar.
   // Repasse ao dono = cobrado − custos da UC cobrados (a P3 paga a Copel) − gestão − custos do dono, na proporção
   // do arrendamento que coube ao cliente em cada usina.
-  function calcCobranca(x, ref) { return { ref, ...window.P3_FECH_CARDS.cobranca(P3.calcMes(ref), x) }; }
+  function calcCobranca(x, ref) { return { ref, ...FC.cobranca(window.P3.calcMes(ref), x) }; }
 
   // O que a regra gera no mês: valor projetado pelo fechamento do mês anterior (ou o valor fixo da regra, se houver) e o repasse.
   function novaDaRegra(r, comp) {
@@ -138,21 +110,30 @@
     ta.oninput = atual; atual();
     $("#nfCopiar", bg).onclick = async () => {
       try { await navigator.clipboard.writeText(ta.value); toast("Texto copiado.", "ok"); }
-      catch (_) { ta.select(); document.execCommand("copy"); toast("Texto copiado.", "ok"); }
+      catch (_) { ta.select(); if (document.execCommand("copy")) toast("Texto copiado.", "ok"); else toast("Não consegui copiar: selecione o texto e use Ctrl+C.", "bad"); }
     };
   }
 
   // ───────── tela ─────────
   const filtro = { alvo: "", ano: "" };
   async function render(main) {
+    const ainda = window.P3.vez();
     main.innerHTML = `<div class="loading">Carregando as NFs e cobranças…</div>`;
-    try { await carregar(); } catch (e) { main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
-    if (window.P3.state.route !== "notas") return;
+    await F.carregar();
+    if (!ainda()) return;
     desenhar(main);
+    // #/notas/<id>: abre a nota.
+    const id = window.P3.idDoLink(); if (!id) return;
+    const x = dados.notas.find(y => y.id === id);
+    if (x) editarNf(main, x); else toast("Esta nota não existe mais.", "bad");
   }
 
   function desenhar(main) {
-    const pend = pendencias().map(p => ({ ...p, prev: novaDaRegra(p.regra, p.comp) })), rep = repassesAbertos();
+    const pend = pendencias().map(p => ({ ...p, prev: novaDaRegra(p.regra, p.comp) })), rep = repassesAbertos().map(x => {
+      // O valor a repassar é o do card de hoje (com os custos lançados depois da nota): é o que fica gravado ao marcar.
+      const c = cardDa(x), corpo = FC.corpoRepasse(c, null);
+      return { ...x, ...(corpo.repasse_valor != null ? { repasse_valor: corpo.repasse_valor, custos_valor: corpo.custos_valor } : {}), href: rota("fechar", refDe(x), c && c.chave) };
+    });
     const anos = [...new Set(dados.notas.map(x => x.competencia.slice(0, 4)))].sort().reverse();
     const lista = dados.notas.filter(x => (!filtro.alvo || usinasDe(x).includes(filtro.alvo) || x.cliente_id === filtro.alvo) && (!filtro.ano || x.competencia.startsWith(filtro.ano)))
       .sort((a, b) => (b.competencia + (b.data_emissao || "")).localeCompare(a.competencia + (a.data_emissao || "")));
@@ -164,7 +145,7 @@
     db().vinculos.forEach(v => { const uc = db().by.ucs.get(v.uc_id); if (uc && clientesBoleto.has(uc.cliente_id)) cobertas.add(v.usina_id); });
     const semRegra = db().usinas.filter(u => !cobertas.has(u.id));
     main.innerHTML = `
-      <div class="head"><div><p class="kicker">Usinas</p><h1>NFs e cobranças</h1><p>O que emitir todo mês ao cliente final (NF ou boleto), o lembrete do dia, o arquivo de cada uma e o repasse ao dono.</p></div>
+      <div class="head"><div><h1>NFs e cobranças</h1><p>O que emitir todo mês ao cliente final (NF ou boleto), o lembrete do dia, o arquivo de cada uma e o repasse ao dono.</p></div>
         <div class="actions"><button class="btn primary" id="nfNova">+ Lançar NF / boleto</button></div></div>
       <div class="kpis">
         ${kpi("A emitir", String(pend.length), atrasadas ? `${atrasadas} atrasada(s)` : "neste e nos últimos meses", atrasadas ? "" : "lead")}
@@ -173,44 +154,48 @@
       </div>
       <div class="section"><div class="section-head"><div><h2>Para emitir</h2><p>Lance cada uma (com o arquivo) para tirar daqui. O boleto já vem com o valor a cobrar e o repasse calculados do mês anterior.</p></div></div>
         ${pend.length ? `<div class="table-wrap"><table><thead><tr><th>Para</th><th>O quê</th><th>Mês</th><th>Quando</th><th class="n">Valor</th><th class="n">Repasse</th><th></th></tr></thead><tbody>
-          ${pend.map((p, i) => `<tr><td><b>${esc(alvo(p.regra))}</b></td><td>${esc(p.regra.descricao || acao(p.regra))}<small>${ehBoleto(p.regra) ? "boleto" : `${esc(EMITENTE[p.regra.emitente] || "")} emite`} · ref. ${esc(fmt.mes(p.prev.referencia))} · ${incluiUc(p.regra) ? "arrendamento + custos da UC" : "só arrendamento"}${p.regra.repasse ? " · repassa ao dono" : ""}</small></td><td>${esc(fmt.mes(p.comp))}</td><td>${quando(p)}</td>
+          ${pend.map((p, i) => `<tr><td><b>${alvoHtml(p.regra)}</b></td><td>${esc(p.regra.descricao || acao(p.regra))}<small>${ehBoleto(p.regra) ? "boleto" : `${esc(EMITENTE[p.regra.emitente] || "")} emite`} · ref. ${lk(F.hrefDaRegra(p.regra.id, p.ref), fmt.mes(p.ref), "Abrir no Fechamento")} · ${incluiUc(p.regra) ? "arrendamento + custos da UC" : "só arrendamento"}${p.regra.repasse ? " · repassa ao dono" : ""}</small></td><td>${esc(fmt.mes(p.comp))}</td><td>${quando(p)}</td>
             <td class="n">${p.prev.valor ? fmt.brl(p.prev.valor) : "—"}</td><td class="n">${p.prev.repasse_valor != null ? fmt.brl(p.prev.repasse_valor) : "—"}</td>
             <td class="right" style="white-space:nowrap">${p.regra.emitente !== "dono" ? `<button class="btn sm ghost" data-texto="${i}">${ehBoleto(p.regra) ? "Resumo" : "Texto p/ contador"}</button> ` : ""}<button class="btn sm primary" data-pend="${i}">${ehBoleto(p.regra) ? "Lançar boleto" : p.regra.emitente === "dono" ? "Guardar NF do dono" : "Lançar NF"}</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="note ok">Nada pendente.</div>`}</div>
       ${rep.length ? `<div class="section"><div class="section-head"><div><h2>Repasses ao dono</h2><p>Recebido pela P3 e ainda não repassado.</p></div></div>
-        <div class="table-wrap"><table><thead><tr><th>Para</th><th>Dono</th><th>Mês</th><th>Documento</th><th class="n">Recebido</th><th class="n">Repassar</th><th></th></tr></thead><tbody>
-        ${rep.map(x => { const donos = donosDe(x); return `<tr><td><b>${esc(alvo(x))}</b></td><td>${donos.map(d => `${esc(d.nome)}${d.pix ? `<small>Pix: ${esc(d.pix)}</small>` : ""}`).join("") || "—"}</td><td>${esc(fmt.mes(x.competencia))}</td><td>${ehBoleto(x) ? "Boleto" : "NF"} ${esc(x.numero || "")}</td><td class="n">${fmt.brl(x.valor)}</td>
-          <td class="n"><b>${fmt.brl(x.repasse_valor)}</b><small>${[x.geradora_valor ? `− ${fmt.brl(x.geradora_valor)} geradoras` : "", x.gestao_valor != null ? `− ${fmt.brl(x.gestao_valor)} gestão` : "", x.custo_pct ? `− ${fmt.brl(n(x.valor) * n(x.custo_pct) / 100)} NF` : "", n(x.custos_valor) ? `− ${fmt.brl(x.custos_valor)} custos` : ""].filter(Boolean).join(" ")}</small></td>
+        <div class="table-wrap"><table><thead><tr><th>Para</th><th>Dono</th><th>Referência</th><th>Documento</th><th class="n">Recebido</th><th class="n">Repassar</th><th></th></tr></thead><tbody>
+        ${rep.map(x => { const donos = donosDe(x); return `<tr><td><b>${alvoHtml(x)}</b></td><td>${donos.map(d => `${ver.dono(d.id)}${d.pix ? `<small>Pix: ${esc(d.pix)}</small>` : ""}`).join("") || "—"}</td><td>${lk(x.href, fmt.mes(refDe(x)), "Abrir no Fechamento")}</td><td><button class="btn ghost sm" data-ver="${esc(x.id)}">${ehBoleto(x) ? "Boleto" : "NF"} ${esc(x.numero || "")}</button></td><td class="n">${fmt.brl(x.valor)}</td>
+          <td class="n"><b>${fmt.brl(x.repasse_valor)}</b><small>${[x.geradora_valor ? `− ${fmt.brl(x.geradora_valor)} geradoras` : "", x.gestao_valor != null ? `− ${fmt.brl(x.gestao_valor)} gestão` : "", x.custo_pct ? `− ${fmt.brl(n(x.valor) * pct(x.custo_pct) / 100)} NF` : "", n(x.custos_valor) ? `− ${fmt.brl(x.custos_valor)} custos` : ""].filter(Boolean).join(" ")}</small></td>
           <td class="right"><button class="btn sm" data-repassei="${esc(x.id)}">Marcar repassado</button></td></tr>`; }).join("")}</tbody></table></div></div>` : ""}
       <div class="section"><div class="section-head"><div><h2>Regras</h2><p>O que se emite todo mês, para quem e em que dia. Clique para editar.</p></div><button class="btn" id="nfRegraNova">+ Regra</button></div>
         <div class="table-wrap"><table><thead><tr><th>Para</th><th>O quê</th><th>Quem emite</th><th class="n">Dia</th><th class="n">Valor</th><th>Repasse</th></tr></thead><tbody>
-        ${dados.regras.map(r => `<tr class="clickable" data-regra="${esc(r.id)}"><td><b>${esc(alvo(r))}</b></td><td>${esc(TIPO[r.tipo || "nf"])}<small>${esc(r.descricao || "")}</small>${r.ativo === 0 ? ` ${badge("Pausada", "")}` : ""}</td><td>${esc(EMITENTE[r.emitente] || r.emitente)}</td><td class="n">${r.dia ? `dia ${r.dia}` : `<span class="neg">definir</span>`}</td>
+        ${dados.regras.map(r => `<tr class="clickable" data-regra="${esc(r.id)}"><td><b>${alvoHtml(r)}</b></td><td>${esc(TIPO[r.tipo || "nf"])}<small>${esc(r.descricao || "")}</small>${r.ativo === 0 ? ` ${badge("Pausada", "")}` : ""}</td><td>${esc(EMITENTE[r.emitente] || r.emitente)}</td><td class="n">${r.dia ? `dia ${r.dia}` : `<span class="neg">definir</span>`}</td>
           <td class="n">${r.valor_padrao ? `${fmt.brl(r.valor_padrao)} fixo` : "projetado"}<small>${incluiUc(r) ? "arrendamento + custos da UC" : "só arrendamento"}</small></td><td>${r.repasse ? `Sim · desconta ${[incluiUc(r) ? "custos da UC" : "", "gestão", r.custo_pct ? `${fmt.pctN(r.custo_pct)} da NF` : ""].filter(Boolean).join(", ")}` : "—"}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">Nenhuma regra. Crie uma para cada NF ou boleto que se repete todo mês.</td></tr>`}</tbody></table></div></div>
       <div class="section"><div class="section-head"><div><h2>Lançadas</h2></div>
         <div class="actions"><select id="nfFAlvo"><option value="">Todas</option><optgroup label="Usinas">${opts(db().usinas.map(u => [u.id, u.nome]), filtro.alvo)}</optgroup><optgroup label="Clientes">${opts(db().clientes.map(c => [c.id, c.nome]), filtro.alvo)}</optgroup></select><select id="nfFAno">${opts(anos.map(a => [a, a]), filtro.ano, "Todos os anos")}</select></div></div>
         <div class="table-wrap"><table><thead><tr><th>Mês</th><th>Para</th><th>Tipo</th><th>Nº</th><th>Data</th><th class="n">Valor</th><th>Repasse</th><th></th></tr></thead><tbody>
-        ${lista.map(x => `<tr class="clickable" data-nf="${esc(x.id)}"><td>${esc(fmt.mes(x.competencia))}</td><td><b>${esc(alvo(x))}</b></td><td>${ehBoleto(x) ? "Boleto" : `NF · ${esc(EMITENTE[x.emitente] || x.emitente)}`}${x.status === "cancelada" ? ` ${badge("Cancelada", "bad")}` : ""}</td><td>${esc(x.numero || "—")}</td><td>${fmt.data(x.data_emissao)}</td><td class="n">${fmt.brl(x.valor)}</td>
+        ${lista.map(x => `<tr class="clickable" data-nf="${esc(x.id)}"><td>${esc(fmt.mes(x.competencia))}<small>ref. ${lk(rota("fechar", refDe(x)), fmt.mes(refDe(x)), "Abrir no Fechamento")}</small></td><td><b>${alvoHtml(x)}</b></td><td>${ehBoleto(x) ? "Boleto" : `NF · ${esc(EMITENTE[x.emitente] || x.emitente)}`}${x.status === "cancelada" ? ` ${badge("Cancelada", "bad")}` : ""}</td><td>${esc(x.numero || "—")}</td><td>${fmt.data(x.data_emissao)}</td><td class="n">${fmt.brl(x.valor)}</td>
           <td>${x.repasse_status === "pendente" ? badge(`A repassar ${fmt.brl(x.repasse_valor)}`, "warn") : x.repasse_status === "pago" ? badge(`Repassado${x.repasse_em ? " " + fmt.data(x.repasse_em) : ""}`, "ok") : "—"}</td>
-          <td class="right">${x.arquivo ? `<button class="btn ghost sm" data-arq="${esc(x.arquivo)}" title="Abrir o arquivo">📎</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">Nada lançado${filtro.alvo || filtro.ano ? " com esse filtro" : ""}.</td></tr>`}</tbody></table></div></div>
-      ${semRegra.length ? `<p class="muted" style="font-size:12.5px">Usinas sem regra de NF ou boleto: ${esc(semRegra.map(u => u.nome).join(", "))}.</p>` : ""}`;
+          <td class="right">${x.arquivo ? `<button class="btn ghost sm" data-arq="${esc(x.arquivo)}" title="Abrir o arquivo" aria-label="Abrir o arquivo">📎</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">Nada lançado${filtro.alvo || filtro.ano ? " com esse filtro" : ""}.</td></tr>`}</tbody></table></div></div>
+      ${semRegra.length ? `<p class="muted" style="font-size:12.5px">Usinas sem regra de NF ou boleto: ${semRegra.map(u => ver.usina(u.id)).join(", ")}.</p>` : ""}`;
 
     $("#nfNova").onclick = () => editarNf(main, {});
     $("#nfRegraNova").onclick = () => editarRegra(main, { tipo: "nf", emitente: "p3", ativo: 1 });
     $$("[data-pend]", main).forEach(b => b.onclick = () => editarNf(main, pend[Number(b.dataset.pend)].prev));
     $$("[data-texto]", main).forEach(b => b.onclick = () => mostrarTexto(pend[Number(b.dataset.texto)].prev));
-    $$("[data-regra]", main).forEach(tr => tr.onclick = () => editarRegra(main, dados.regras.find(r => r.id === tr.dataset.regra)));
-    $$("[data-nf]", main).forEach(tr => tr.onclick = e => { if (e.target.closest("[data-arq]")) return; editarNf(main, dados.notas.find(x => x.id === tr.dataset.nf)); });
-    $$("[data-arq]", main).forEach(b => b.onclick = e => { e.stopPropagation(); window.P3_COMPROVANTE.abrirAnexo(b.dataset.arq); });
+    $$("[data-regra]", main).forEach(tr => tr.onclick = e => { if (!e.target.closest("a,button")) editarRegra(main, dados.regras.find(r => r.id === tr.dataset.regra)); });
+    $$("[data-nf]", main).forEach(tr => tr.onclick = e => { if (!e.target.closest("a,button")) editarNf(main, dados.notas.find(x => x.id === tr.dataset.nf)); });
+    $$("[data-ver]", main).forEach(b => b.onclick = () => editarNf(main, dados.notas.find(x => x.id === b.dataset.ver)));
+    $$("[data-arq]", main).forEach(b => b.onclick = () => window.P3_COMPROVANTE.abrirAnexo(b.dataset.arq));
     $$("[data-repassei]", main).forEach(b => b.onclick = async () => {
-      try {
-        const x = dados.notas.find(y => y.id === b.dataset.repassei), dia = hojeIso();
-        await api(`notas_fiscais/${encodeURIComponent(b.dataset.repassei)}`, { method: "PUT", body: { repasse_status: "pago", repasse_em: dia } });
-        const q = x ? await quitarReembolsos(x, dia) : 0;
-        await recarregar(main); toast("Repasse marcado." + avisoQuitados(q), "ok");
-      }
-      catch (e) { toast(e.message, "bad"); }
+      b.disabled = true;
+      try { const msg = await repassar(dados.notas.find(y => y.id === b.dataset.repassei), hojeIso()); await recarregar(main); toast(msg, "ok"); }
+      catch (e) { b.disabled = false; toast(e.message, "bad"); }
     });
     $("#nfFAlvo").onchange = e => { filtro.alvo = e.target.value; desenhar(main); };
     $("#nfFAno").onchange = e => { filtro.ano = e.target.value; desenhar(main); };
+  }
+  // Marca o repasse de uma nota (aqui, no Fechamento e em Envios e pagamentos): grava o valor de hoje do card e quita
+  // os reembolsos que já saíram dele. Devolve a mensagem para a tela.
+  async function repassar(nota, dia) {
+    const corpo = FC.corpoRepasse(cardDa(nota), dia);
+    await api(`notas_fiscais/${encodeURIComponent(nota.id)}`, { method: "PUT", body: corpo });
+    return "Repasse marcado." + avisoQuitados(await quitarReembolsos({ ...nota, ...corpo }, dia));
   }
   // Repasse feito pelo boleto: os custos do dono já saíram do repasse, então os reembolsos à P3 desses custos
   // (usinas do boleto, mês de referência, já pagos pela P3) ficam quitados na mesma data. Devolve quantos marcou.
@@ -223,10 +208,10 @@
     return lista.length;
   }
   const avisoQuitados = q => q ? ` ${q} reembolso(s) do dono marcado(s) como recebido(s).` : "";
-  async function recarregar(main) { dados.carregado = false; await carregar(); if (window.P3.state.route === "notas") desenhar(main); else await window.P3.render(); }
+  async function recarregar(main) { await window.P3.load(); await F.carregar(); if (window.P3.state.route === "notas") desenhar(main); else await window.P3.render(); }
   function donosDe(x) {
     const ids = usinasDe(x).length ? usinasDe(x).map(u => (db().by.usinas.get(u) || {}).dono_id)
-      : calcCobranca(x, x.referencia || refPadrao(x.competencia, x.cliente_id)).usinas.map(u => u.dono_id);
+      : calcCobranca(x, refDe(x)).usinas.map(u => u.dono_id);
     return [...new Set(ids)].map(id => db().by.donos.get(id)).filter(Boolean);
   }
 
@@ -240,17 +225,25 @@
     return { numero, valor: v ? n(v) : base.valor || null, data_emissao: d[3] ? `${d[3]}-${d[2]}-${d[1]}` : base.data || "" };
   }
 
+  // Campo de número que ficou com texto não grava: avisa qual é.
+  function semTexto(f, nomes) { for (const k in nomes) if (typeof f[k] === "string") throw new Error(`Número inválido em "${nomes[k]}": ${f[k]}`); }
+
   // Caixas de seleção das usinas (uma NF ou um boleto pode juntar várias, ex.: Own the Sun 2 e 4).
   const caixasUsinas = sel => `<div class="f wide"><span style="font-size:12px;font-weight:600;color:var(--ink-2)">Usinas</span><div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:4px">${db().usinas.map(u => `<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" data-us="${esc(u.id)}" ${sel.includes(u.id) ? "checked" : ""}>${esc(u.nome)}</label>`).join("")}</div></div>`;
   const marcadas = bg => $$("[data-us]", bg).filter(i => i.checked).map(i => i.dataset.us);
 
-  async function editarNf(main, orig) {
-    if (!dados.carregado) await carregar();
+  const NUMEROS = { valor: "valor", repasse_valor: "valor a repassar", gestao_valor: "gestão", custo_pct: "custo da NF", geradora_valor: "custos da UC", custos_valor: "custos do dono" };
+  const DIN = 'data-num="dinheiro" inputmode="decimal"', MED = 'data-num="medida" inputmode="decimal"';
+  const valorCampo = (v, extra) => esc(/data-num/.test(extra) ? num.campo(v) : v ?? "");
+  // "aoSalvar" redesenha a tela de quem abriu a janela (Fechamento, Envios); sem ele, volta para esta tela.
+  async function editarNf(main, orig, aoSalvar) {
+    await F.garantir();
+    const depois = aoSalvar || (() => recarregar(main));
     const x = { tipo: "nf", status: "emitida", emitente: "p3", competencia: hojeIso().slice(0, 7), ...orig };
     if (x.incluir_uc == null) x.incluir_uc = ehBoleto(x) ? 1 : 0;
     if (!x.referencia) x.referencia = refPadrao(x.competencia, x.cliente_id);
     let arquivo = null;
-    const campo = (nome, rot, extra = "", cls = "") => `<label class="f ${cls}">${rot}<input name="${nome}" value="${esc(x[nome] ?? "")}" ${extra}></label>`;
+    const campo = (nome, rot, extra = "", cls = "") => `<label class="f ${cls}">${rot}<input name="${nome}" value="${valorCampo(x[nome], extra)}" ${extra}></label>`;
     const so = (t, html) => html.replace(/^<label class="f/, `<label data-t="${t}" class="f`);
     const html = `
       <div class="grid-form" id="nfForm">
@@ -264,14 +257,14 @@
         ${so("nf", `<label class="f">Quem emitiu<select name="emitente">${opts(Object.entries(EMITENTE), x.emitente)}</select></label>`)}
         ${campo("numero", "Número", 'autocomplete="off"')}
         <label class="f"><span data-rot-data>Data de emissão</span><input name="data_emissao" type="date" value="${esc(x.data_emissao || "")}"></label>
-        ${campo("valor", "Valor (R$)", 'inputmode="decimal"')}
+        ${campo("valor", "Valor (R$)", DIN)}
         ${so("nf", campo("tomador", "Tomador (como sai na NF)"))}
         <label class="f">Repasse ao dono<select name="repasse_status">${opts([["", "Não há"], ["pendente", "A repassar"], ["pago", "Repassado"]], x.repasse_status || "")}</select></label>
-        ${campo("geradora_valor", "Custos da UC pagos pela P3 (R$)", 'inputmode="decimal" data-rep data-uc')}
-        ${campo("gestao_valor", "Gestão P3 (R$)", 'inputmode="decimal" data-rep')}
-        ${so("nf", campo("custo_pct", "Custo da NF (%)", 'inputmode="decimal" placeholder="Ex.: 6" data-rep'))}
-        ${so("boleto", campo("custos_valor", "Custos do dono (R$)", 'inputmode="decimal" data-rep'))}
-        ${campo("repasse_valor", "Valor a repassar (R$)", 'inputmode="decimal" data-rep')}
+        ${campo("geradora_valor", "Custos da UC pagos pela P3 (R$)", `${DIN} data-rep data-uc`)}
+        ${campo("gestao_valor", "Gestão P3 (R$)", `${DIN} data-rep`)}
+        ${so("nf", campo("custo_pct", "Custo da NF (%)", `${MED} placeholder="Ex.: 6" data-rep`))}
+        ${so("boleto", campo("custos_valor", "Custos do dono (R$)", `${DIN} data-rep`))}
+        ${campo("repasse_valor", "Valor a repassar (R$)", `${DIN} data-rep`)}
         ${campo("repasse_em", "Repassado em", 'type="date" data-rep')}
         <p class="muted wide" id="nfConta" style="margin:0;font-size:12.5px;white-space:pre-line"></p>
         <label class="f">Situação<select name="status">${opts([["emitida", "Emitida"], ["cancelada", "Cancelada"]], x.status)}</select></label>
@@ -285,6 +278,8 @@
         const f = lerForm(el);
         if (f.tipo === "nf" && !f.usina_ids.length) throw new Error("Marque a usina (ou as usinas) da NF.");
         if (f.tipo === "boleto" && !f.cliente_id) throw new Error("Escolha o cliente do boleto.");
+        if (!f.competencia) throw new Error("Informe o mês de emissão.");
+        semTexto(f, NUMEROS);
         if (arquivo) {
           $("[data-msg]", el).textContent = "Enviando o arquivo…";
           const r = await api("anexo", { method: "POST", raw: true, body: arquivo, headers: { "X-Nome": encodeURIComponent(arquivo.name || "documento"), "X-Usina": f.usina_id || f.cliente_id } });
@@ -304,7 +299,7 @@
     // Lê o formulário já no formato da base.
     const lerForm = el => {
       const f = formData(el);
-      for (const k of ["valor", "repasse_valor", "gestao_valor", "custo_pct", "geradora_valor", "custos_valor"]) f[k] = f[k] === "" ? null : n(f[k]);
+      for (const k in NUMEROS) if (f[k] === "") f[k] = null;
       f.usina_ids = marcadas(el); f.usina_id = f.usina_ids[0] || null;
       if (f.tipo === "boleto") { f.emitente = "p3"; f.custo_pct = null; f.tomador = f.cliente_id ? nomeCliente(f.cliente_id) : null; }
       else f.custos_valor = null;
@@ -337,17 +332,17 @@
       }
       if (sel("repasse_status").value) {
         if (tipo() === "boleto") linhas.push(`Repasse: ${fmt.brl(v)}${uc ? ` − ${fmt.brl(uc)} custos da UC` : ""} − ${fmt.brl(n(sel("gestao_valor").value))} gestão${n(sel("custos_valor").value) ? ` − ${fmt.brl(n(sel("custos_valor").value))} custos do dono` : ""} = ${fmt.brl(n(sel("repasse_valor").value))} ao dono`);
-        else { const c = repasseNf(v, sel("gestao_valor").value, sel("custo_pct").value); linhas.push(`Repasse: ${fmt.brl(v)}${uc ? ` − ${fmt.brl(uc)} custos da UC` : ""} − ${fmt.brl(n(sel("gestao_valor").value))} gestão − ${fmt.brl(c.custo)} custo da NF (${fmt.pctN(n(sel("custo_pct").value))}) = ${fmt.brl(n(sel("repasse_valor").value))} ao dono`); }
+        else { const c = repasseNf(v, sel("gestao_valor").value, sel("custo_pct").value); linhas.push(`Repasse: ${fmt.brl(v)}${uc ? ` − ${fmt.brl(uc)} custos da UC` : ""} − ${fmt.brl(n(sel("gestao_valor").value))} gestão − ${fmt.brl(c.custo)} custo da NF (${fmt.pctN(pct(sel("custo_pct").value))}) = ${fmt.brl(n(sel("repasse_valor").value))} ao dono`); }
       }
       el.textContent = linhas.join("\n");
     };
     const recalcularRepasse = () => {
       if (sel("repasse_status").value) {
         const v = n(sel("valor").value), uc = comUc() ? n(sel("geradora_valor").value) : 0;
-        if (tipo() === "boleto") sel("repasse_valor").value = fmtIn(Math.max(0, r2(v - uc - n(sel("gestao_valor").value) - n(sel("custos_valor").value))));
+        if (tipo() === "boleto") sel("repasse_valor").value = num.campo(Math.max(0, r2(v - uc - n(sel("gestao_valor").value) - n(sel("custos_valor").value))));
         else {
-          if (sel("gestao_valor").value === "" && v) sel("gestao_valor").value = fmtIn(marcadas(bg).reduce((s, u, _, l) => s + gestaoDa(u, v / l.length), 0));
-          if (v) sel("repasse_valor").value = fmtIn(Math.max(0, r2(repasseNf(v, sel("gestao_valor").value, sel("custo_pct").value).liquido - uc)));
+          if (sel("gestao_valor").value === "" && v) sel("gestao_valor").value = num.campo(marcadas(bg).reduce((s, u, _, l) => s + gestaoDa(u, v / l.length), 0));
+          if (v) sel("repasse_valor").value = num.campo(Math.max(0, r2(repasseNf(v, sel("gestao_valor").value, sel("custo_pct").value).liquido - uc)));
         }
       }
       conta();
@@ -360,8 +355,8 @@
       const c = calcCobranca(a, sel("referencia").value);
       const regra = dados.regras.find(y => y.id === sel("regra_id").value);
       const fixo = tipo() === "nf" && regra && regra.valor_padrao;
-      sel("valor").value = fmtIn(fixo ? regra.valor_padrao : c.cobrar || "");
-      sel("geradora_valor").value = fmtIn(c.uc); sel("gestao_valor").value = fmtIn(c.gest || ""); sel("custos_valor").value = fmtIn(c.custos);
+      sel("valor").value = num.campo(fixo ? regra.valor_padrao : c.cobrar || "");
+      sel("geradora_valor").value = num.campo(c.uc); sel("gestao_valor").value = num.campo(c.gest || ""); sel("custos_valor").value = num.campo(c.custos);
       recalcularRepasse();
     };
     sel("tipo").onchange = () => { if (tipo() === "boleto" && !x.id) sel("incluir_uc").checked = true; puxar(); };
@@ -376,14 +371,13 @@
       const prev = novaDaRegra(r, sel("competencia").value);
       sel("tipo").value = prev.tipo; sel("cliente_id").value = prev.cliente_id || ""; sel("incluir_uc").checked = !!prev.incluir_uc;
       $$("[data-us]", bg).forEach(i => { i.checked = prev.usina_ids.includes(i.dataset.us); });
-      for (const k of ["emitente", "tomador", "custo_pct", "repasse_status", "referencia"]) if (sel(k) && prev[k] != null) sel(k).value = /pct/.test(k) ? fmtIn(prev[k]) : prev[k];
+      for (const k of ["emitente", "tomador", "custo_pct", "repasse_status", "referencia"]) if (sel(k) && prev[k] != null) sel(k).value = /pct/.test(k) ? num.campo(prev[k]) : prev[k];
       puxar();
     };
     $("#nfPuxar", bg).onclick = puxar;
     sel("repasse_status").onchange = () => { if (sel("gestao_valor").value === "") puxar(); else recalcularRepasse(); };
     ["valor", "gestao_valor", "custo_pct", "geradora_valor", "custos_valor"].forEach(k => { sel(k).oninput = recalcularRepasse; });
     sel("repasse_valor").oninput = conta;
-    for (const k of ["valor", "gestao_valor", "custo_pct", "repasse_valor", "geradora_valor", "custos_valor"]) sel(k).value = fmtIn(sel(k).value);
     conta();
     $("#nfTextoBtn", bg).onclick = () => mostrarTexto({ ...x, ...lerForm(bg) });
     const ver = $("#nfVer", bg); if (ver) ver.onclick = e => { e.preventDefault(); window.P3_COMPROVANTE.abrirAnexo(x.arquivo); };
@@ -396,7 +390,7 @@
         const lido = lerNf(await window.P3_COMPROVANTE.ler(arquivo, t => { msg.textContent = t; }));
         const preenchidos = [];
         if (lido.numero && !sel("numero").value) { sel("numero").value = lido.numero; preenchidos.push("número"); }
-        if (lido.valor && tipo() === "nf") { sel("valor").value = fmtIn(lido.valor); preenchidos.push("valor"); }
+        if (lido.valor && tipo() === "nf") { sel("valor").value = num.campo(lido.valor); preenchidos.push("valor"); }
         if (lido.data_emissao) { sel("data_emissao").value = lido.data_emissao; preenchidos.push("data"); }
         recalcularRepasse();
         msg.textContent = preenchidos.length ? `Lido: ${preenchidos.join(", ")}. Confira antes de salvar.` : "Não achei número/valor no arquivo: preencha à mão. O arquivo será guardado.";
@@ -405,16 +399,16 @@
     const exc = $("#nfExcluir", bg);
     if (exc) exc.onclick = async () => {
       if (!await confirmar("Excluir", "Sai da lista (o arquivo continua guardado na nuvem). Continuar?", "Excluir")) return;
-      try { await api(`notas_fiscais/${encodeURIComponent(x.id)}`, { method: "DELETE" }); $("[data-x]", bg).click(); await recarregar(main); toast("Excluído.", "ok"); }
+      try { await api(`notas_fiscais/${encodeURIComponent(x.id)}`, { method: "DELETE" }); $("footer [data-x]", bg).click(); await depois(); toast("Excluído.", "ok"); }
       catch (e) { toast(e.message, "bad"); }
     };
-    if (await salvo) { await recarregar(main); toast("Salvo.", "ok"); }
+    if (await salvo) { await depois(); toast("Salvo.", "ok"); }
   }
 
   async function editarRegra(main, orig) {
     const r = { tipo: "nf", ...orig };
     if (r.incluir_uc == null) r.incluir_uc = ehBoleto(r) ? 1 : 0;
-    const campo = (nome, rot, extra = "", cls = "", t = "") => `<label class="f ${cls}" ${t ? `data-t="${t}"` : ""}>${rot}<input name="${nome}" value="${esc(r[nome] ?? "")}" ${extra}></label>`;
+    const campo = (nome, rot, extra = "", cls = "", t = "") => `<label class="f ${cls}" ${t ? `data-t="${t}"` : ""}>${rot}<input name="${nome}" value="${valorCampo(r[nome], extra)}" ${extra}></label>`;
     const html = `<div class="grid-form">
         <label class="f">Tipo<select name="tipo">${opts(Object.entries(TIPO), r.tipo)}</select></label>
         <label class="f">Cliente<select name="cliente_id">${opts(db().clientes.map(c => [c.id, c.nome]), r.cliente_id, "—")}</select></label>
@@ -424,8 +418,8 @@
         <label class="f" data-t="nf">Quem emite<select name="emitente">${opts(Object.entries(EMITENTE), r.emitente)}</select></label>
         <label class="f pr-check" data-t="nf"><span style="display:flex;gap:8px;align-items:center;font-weight:500;font-size:13px"><input type="checkbox" name="com_boleto" ${Number(r.com_boleto) ? "checked" : ""}> Também gerar o boleto desta NF (ex.: Prisma)</span></label>
         ${campo("dia", "Dia de emitir (1 a 31)", 'type="number" min="1" max="31"')}
-        ${campo("valor_padrao", "Valor fixo (R$) — vazio = projetar pelo fechamento", 'inputmode="decimal"')}
-        ${campo("custo_pct", "Custo da NF (%)", 'inputmode="decimal" placeholder="Ex.: 6"', "", "nf")}
+        ${campo("valor_padrao", "Valor fixo (R$) — vazio = projetar pelo fechamento", DIN)}
+        ${campo("custo_pct", "Custo da NF (%)", `${MED} placeholder="Ex.: 6"`, "", "nf")}
         ${campo("tomador", "Tomador (como sai na NF)", "", "", "nf")}
         ${campo("servico", "Descrição do serviço na NF", `placeholder="${SERVICO_PADRAO}"`, "wide", "nf")}
         <label class="f">Repasse ao dono<select name="repasse">${opts([["0", "Não"], ["1", "Sim: a P3 recebe e repassa ao dono"]], String(r.repasse || 0))}</select></label>
@@ -442,8 +436,9 @@
         if (f.tipo === "boleto" && !f.cliente_id) throw new Error("Escolha o cliente do boleto.");
         f.com_boleto = f.tipo === "nf" && f.com_boleto ? 1 : 0;
         if (f.tipo === "boleto") { f.emitente = "p3"; f.custo_pct = null; f.servico = null; f.tomador = nomeCliente(f.cliente_id); }
-        else f.custo_pct = f.custo_pct === "" ? null : n(f.custo_pct);
-        f.valor_padrao = f.valor_padrao === "" ? null : n(f.valor_padrao);
+        else if (f.custo_pct === "") f.custo_pct = null;
+        if (f.valor_padrao === "") f.valor_padrao = null;
+        semTexto(f, { custo_pct: "custo da NF", valor_padrao: "valor fixo" });
         if (!f.cliente_id) f.cliente_id = null;
         f.dia = f.dia === "" ? null : Number(f.dia);
         f.repasse = Number(f.repasse); f.ativo = Number(f.ativo);
@@ -463,13 +458,13 @@
     const exc = $("#nrExcluir", bg);
     if (exc) exc.onclick = async () => {
       if (!await confirmar("Excluir regra", "O que já foi lançado continua guardado; só para de lembrar. Continuar?", "Excluir")) return;
-      try { await api(`nf_regras/${encodeURIComponent(r.id)}`, { method: "DELETE" }); $("[data-x]", bg).click(); await recarregar(main); toast("Regra excluída.", "ok"); }
+      try { await api(`nf_regras/${encodeURIComponent(r.id)}`, { method: "DELETE" }); $("footer [data-x]", bg).click(); await recarregar(main); toast("Regra excluída.", "ok"); }
       catch (e) { toast(e.message, "bad"); }
     };
     if (await salvo) { await recarregar(main); toast("Regra salva.", "ok"); }
   }
 
-  window.P3_NF = { aviso, pendencias, carregar, lerNf, calcCobranca, novaDaRegra, textoPronto };
-  window.P3.notas = { editarNf, novaDaRegra, quitarReembolsos };
+  window.P3_NF = { contar };
+  window.P3.notas = { editarNf, novaDaRegra, repassar };
   window.P3.register("notas", { render });
 })();

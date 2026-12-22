@@ -1,30 +1,29 @@
 /*
   Linha de envios e pagamentos — contas puras: achata os cards de cobrança dos meses em aberto numa linha por data.
 
-  Não cria regra de "feito": cada item é um passo de montarCards (relatório ao cliente, NF/boleto, cliente pagou, repasse).
+  Não cria regra de "feito": cada item é um passo de montarCards (relatório ao cliente, NF/boleto, cliente pagou, repasse
+  e relatório ao dono, este uma vez só por dono em cada mês).
   Meses: referência 2026-10 até o mês anterior ao de hoje; um mês sai quando todos os seus itens estão feitos.
   Grupos: atrasado (prazo < hoje), semana (hoje até hoje + 6), próximos (o resto sem feito) e feitos (últimos 60 dias).
   Sugestões: comprovantes/avisos de pagamento e repasse vistos no WhatsApp ainda não decididos (nunca marcam sozinhos).
   item.vistos: avisos de NF/boleto (emissão) e de relatório (envio ao cliente) que aparecem como prova a mais no item.
 */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(require("./fechamento-cards"));
-  else root.P3_LINHA = factory(root.P3_FECH_CARDS);
-})(typeof self !== "undefined" ? self : this, function (FC) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./fechamento-cards"), require("./motor"));
+  else root.P3_LINHA = factory(root.P3_FECH_CARDS, root.P3_MOTOR);
+})(typeof self !== "undefined" ? self : this, function (FC, motor) {
   "use strict";
-  const PRIMEIRO_MES = "2026-10";
-  const PASSOS = ["envio_cliente", "emissao", "cliente_pagou", "repasse"];
+  const PASSOS = ["envio_cliente", "emissao", "cliente_pagou", "repasse", "envio_dono"];
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
   const dia10 = v => (v ? String(v).slice(0, 10) : null);
-  const mesSeguinte = mk => { const [a, m] = mk.split("-").map(Number); return m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, "0")}`; };
   const somaDias = (iso, k) => new Date(Date.parse(`${iso}T00:00:00Z`) + k * 86400000).toISOString().slice(0, 10);
   const mesCurto = mk => `${MESES[Number(mk.slice(5, 7)) - 1]}/${mk.slice(2, 4)}`;
 
   // Meses de referência em aberto: de 2026-10 até o mês de hoje − 1.
   function mesesAbertos(hoje) {
     const fim = String(hoje).slice(0, 7), out = [];
-    for (let m = PRIMEIRO_MES; m < fim; m = mesSeguinte(m)) out.push(m);
+    for (let m = FC.INICIO_ENVIOS; m < fim; m = motor.addMonths(m, 1)) out.push(m);
     return out;
   }
 
@@ -36,6 +35,10 @@
       if (!e) return null;
       const wa = /^visto no whatsapp/i.test(String(e.obs || "").trim());
       return { quando: dia10(e.enviado_em), origem: wa ? "whatsapp" : "marcado", texto: wa ? "visto no WhatsApp" : "marcado" };
+    }
+    if (p.id === "envio_dono") {
+      const e = (extra.envios || []).find(x => x.tipo === "dono" && (card.dono_ids || []).includes(x.dono_id) && x.referencia === comp);
+      return { quando: dia10(e && e.enviado_em), origem: "marcado", texto: "marcado" };
     }
     if (p.id === "emissao") {
       const nota = (card.notas || [])[0];
@@ -62,13 +65,13 @@
   }
 
   // Avisos do WhatsApp que servem de prova a mais no item (não marcam passo):
-  // emissão → NF/boleto mandados ao cliente no mês da emissão (referência + 1; o aviso de NF/boleto não traz referência);
+  // emissão → NF/boleto mandados ao cliente no mês da emissão (referência + atraso do cliente; o aviso não traz referência);
   // envio ao cliente → o relatório visto do mesmo cliente e referência (também quando o envio foi marcado à mão).
   function vistosDoItem(item, vistos) {
     if (!item.cliente_id || (item.passo !== "emissao" && item.passo !== "envio_cliente")) return [];
     const doCliente = (vistos || []).filter(v => v && v.cliente_id && v.cliente_id === item.cliente_id && v.situacao !== "descartado");
     if (item.passo === "emissao") {
-      const mesEmissao = mesSeguinte(item.referencia);
+      const mesEmissao = motor.addMonths(item.referencia, item.atraso || 1);
       return doCliente.filter(v => (v.tipo === "nf" || v.tipo === "boleto") && mesDoAviso(v.em) === mesEmissao);
     }
     return doCliente.filter(v => v.tipo === "relatorio" && v.referencia === item.referencia);
@@ -83,10 +86,16 @@
     const porMes = [];
     for (const comp of mesesAbertos(hoje)) {
       const itens = [];
-      for (const card of FC.montarCards(db, comp, base)) {
-        if (card.tipo !== "cobranca") continue;
+      const cards = FC.montarCards(db, comp, base);
+      // Donos que já têm o relatório pedido neste mês: pelo texto do repasse ou por outra usina deles.
+      const donos = new Set(cards.filter(c => c.passos.some(p => p.id === "repasse")).flatMap(c => c.dono_ids));
+      for (const card of cards) {
         for (const p of card.passos) {
           if (!PASSOS.includes(p.id)) continue;
+          if (p.id === "envio_dono") {
+            if (card.dono_ids.every(d => donos.has(d))) continue;
+            card.dono_ids.forEach(d => donos.add(d));
+          }
           const pv = prova(card, p, comp, extra);
           // Passo feito sem prazo (nota já lançada): usa o dia da regra no mês da nota, para saber se é recente.
           let data = p.prazo || null;
@@ -94,10 +103,11 @@
             const nota = (card.notas || [])[0], regra = nota && (card.regras || []).find(r => r.id === nota.regra_id);
             if (nota && nota.competencia) data = `${nota.competencia}-${String(Math.min((regra && Number(regra.dia)) || 1, 28)).padStart(2, "0")}`;
           }
-          const para = p.id === "repasse" ? nomesDe(extra.contatos, "dono_id", card.dono_ids || [])
+          const para = p.id === "repasse" || p.id === "envio_dono" ? nomesDe(extra.contatos, "dono_id", card.dono_ids || [])
             : nomesDe(extra.contatos, "cliente_id", [card.cliente_id]);
           const item = {
-            data, chave: card.chave, cliente_id: card.cliente_id, titulo: card.titulo, passo: p.id,
+            data, chave: card.chave, cliente_id: card.cliente_id, titulo: card.titulo, passo: p.id, card,
+            atraso: FC.atrasoNf((db.clientes || []).find(c => c.id === card.cliente_id)),
             rotulo: `${p.rotulo} de ${mesCurto(comp)}`, referencia: comp, feito: !!p.feito, atrasado: !!p.atrasado, para, prova: pv,
             falta: p.feito ? [] : (p.itens || []).filter(x => !x.feito).map(x => x.rotulo)
           };

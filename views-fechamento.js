@@ -1,81 +1,128 @@
-/* Fechamento por UC: rateio de cada usina no mês e a janela "Ajustar mês". */
+/* Base das telas de fechamento (Envios e pagamentos, Fechamento, NFs e cobranças): um carregador só para os dados das
+   três, os números do menu, o rateio por UC de cada usina e a janela "Ajustar mês". */
 (function () {
   "use strict";
-  const { api, fmt, esc, $, $$, kpi, badge, opts, statusBadge, modal, toast, chart, db, nomeCliente, nomeDono, ucNum, M } = P3;
-  // Mês escolhido: vale para o Painel, o Fechamento e a Auditoria ao mesmo tempo.
-  const ui = P3.state.mes;
+  const { api, fmt, esc, $, $$, kpi, opts, modal, toast, db, ver, rota, nomeCliente } = P3;
+  const FC = window.P3_FECH_CARDS, L = window.P3_LINHA;
 
-  // ───────── Fechamento do mês ─────────
-  function fechamento(main) {
-    const D = db();
-    const comp = ui.comp || P3.mesPadrao();
-    const m = P3.calcMes(comp);
-    const usinas = D.usinas.filter(u => u.status !== "inativa" || m.usinas.some(x => x.usina_id === u.id));
-    main.innerHTML = `
-      <div class="head"><div><p class="kicker">Arrendamento · gestão · custos</p><h1>Fechamento do mês</h1>
-        <p>Para cada usina: quanto foi cobrado de arrendamento, a gestão P3, os custos do dono e a situação do pagamento. O rateio entre os clientes é automático, pelos kWh que cada UC recebeu.</p></div>
-        <div class="actions"><label class="f">Competência${P3.mesSelect("selComp", comp)}</label></div></div>
-      <div class="stack">${usinas.map(us => cardUsina(us, m.usinas.find(x => x.usina_id === us.id), comp)).join("") || `<div class="empty">Cadastre uma usina primeiro.</div>`}</div>`;
-    $("#selComp").onchange = e => { ui.comp = e.target.value; fechamento(main); };
-    $$("[data-fech]", main).forEach(b => b.onclick = () => editarFechamento(b.dataset.fech, comp));
-    $$("[data-status]", main).forEach(s => s.onchange = async () => {
-      try { await api("fechamento", { method: "PUT", body: { usina_id: s.dataset.status, competencia: comp, status: s.value } }); toast("Situação salva.", "ok"); await P3.refresh(); } catch (e) { toast(e.message, "bad"); }
-    });
+  // ───────── dados ─────────
+  const dados = { regras: [], notas: [], envios: [], marcas: [], creditos: { lotes: [], movs: [] }, vistos: [], pubs: [], contatos: [], carregado: false };
+  let pedido = 0, recebido = 0, emCurso = null, quando = 0;
+  // Sempre busca de novo. Se duas buscas se cruzam, vale a mais nova.
+  function carregar() {
+    const meu = ++pedido;
+    const p = emCurso = Promise.all([...["nf_regras", "notas_fiscais", "envios", "fechamento_marcas", "creditos_lotes", "creditos_mov", "envios_vistos"].map(t => api(t)), api("publicacoes").catch(() => dados.pubs)])
+      .then(([regras, notas, envios, marcas, lotes, movs, vistos, pubs]) => {
+        if (meu < recebido) return;
+        recebido = meu; quando = Date.now();
+        Object.assign(dados, { regras, notas, envios, marcas, creditos: { lotes, movs }, vistos, pubs, carregado: true });
+        contar();
+      }).finally(() => { if (emCurso === p) emCurso = null; });
+    return p;
   }
-  function cardUsina(us, r, comp) {
-    if (!r) return `<div class="card"><div class="usina-card"><div><h2>${esc(us.nome)}</h2><p class="sub">${esc(nomeDono(us.dono_id))} · ${us.inicio_operacao ? `início em ${esc(fmt.mesLongo(us.inicio_operacao))}` : "sem início da operação definido"}</p></div>
-      <div><button class="btn sm" data-fech="${esc(us.id)}">Lançar arrendamento deste mês</button></div></div><p class="muted" style="margin:0">Sem arrendamento nem faturas em ${esc(fmt.mes(comp))}.</p></div>`;
-    return `<div class="card">
-      <div class="usina-card"><div><h2>${esc(us.nome)}</h2><p class="sub">${esc(nomeDono(us.dono_id))} · contrato ${fmt.brl(us.arrendamento_mensal)}/mês · geradora ${esc({ cliente: "paga pelo cliente", dono: "paga pelo dono", p3: "paga pela P3" }[us.geradora_paga_por || "cliente"])}</p></div>
-        <div class="inline"><select data-status="${esc(us.id)}" aria-label="Situação">${opts(Object.entries(P3.STATUS).map(([k, [l]]) => [k, l]), r.status)}</select><button class="btn sm" data-fech="${esc(us.id)}">Ajustar mês</button></div></div>
-      <div class="kpis" style="margin:4px 0 12px">
+  // Só busca se ainda não tem, ou se o que tem passou da idade máxima (em segundos).
+  const garantir = idade => dados.carregado && !(idade && Date.now() - quando > idade * 1000) ? Promise.resolve() : emCurso || carregar();
+
+  const cardsDo = comp => FC.montarCards(db(), comp, { ...dados, hoje: P3.hoje() });
+  const linha = () => L.montarLinha(db(), dados, P3.hoje());
+  const mesesAbertos = () => L.mesesAbertos(P3.hoje());
+
+  // Números do menu: itens atrasados + sugestões, cards atrasados, e o que há para emitir ou repassar.
+  function contar() {
+    const pinta = (id, q) => { const el = $(id); if (el) { el.hidden = !q; el.textContent = q || ""; } };
+    const l = linha();
+    pinta("#lnAlert", l.grupos.atrasado.length + l.sugestoes.length);
+    pinta("#fcAlert", mesesAbertos().reduce((s, m) => s + cardsDo(m).filter(c => c.estado === "atrasado").length, 0));
+    pinta("#nfAlert", window.P3_NF.contar());
+  }
+  P3.registrarAlerta(() => garantir());
+
+  // Mês em que o Fechamento abre: o mais antigo com cobrança em aberto; tudo fechado, o último com fatura.
+  const mesInicial = () => mesesAbertos().find(m => cardsDo(m).some(c => c.tipo === "cobranca" && c.estado !== "fechado")) || P3.mesPadrao();
+
+  // Cards com pendência, os atrasados primeiro. Usina só de acompanhamento entra quando algo dela passou do prazo.
+  async function abertos() {
+    await garantir(60);
+    return mesesAbertos().flatMap(comp => cardsDo(comp).filter(c => c.estado === "atrasado" || (c.tipo === "cobranca" && c.estado !== "fechado")).map(c => {
+      const p = FC.proximoPasso(c);
+      return { chave: c.chave, titulo: c.titulo, comp, proximoPasso: p.rotulo, prazo: p.prazo || null, atrasado: c.estado === "atrasado", href: rota("fechar", comp, c.chave) };
+    })).sort((a, b) => b.atrasado - a.atrasado || (a.prazo || "9999").localeCompare(b.prazo || "9999"));
+  }
+  // Quem recebe o relatório de "ref" e não está em nenhum card daquele mês (ex.: cliente com a regra pausada).
+  const semCard = ref => window.P3_ENVIOS.doMes(ref).filter(l => !cardsDo(ref).some(c => c.passos.some(p =>
+    l.tipo === "cliente" ? p.id === "envio_cliente" && c.cliente_id === l.id : (p.donos || []).includes(l.id))));
+  // Os que ainda faltam no mês de envio corrente (cada um com o mês do relatório dele).
+  const semCardHoje = () => window.P3_ENVIOS.linhas(P3.hoje().slice(0, 7)).filter(l => !l.enviado && semCard(l.ref).some(x => x.tipo === l.tipo && x.id === l.id));
+  const semCardHtml = l => `<tr><td><b>${ver[l.tipo](l.id)}</b><small>${l.tipo === "cliente" ? "cliente" : "dono"}</small></td><td>Relatório de ${esc(fmt.mes(l.ref))}${l.enviado ? `<small>enviado ${fmt.data(l.enviado.enviado_em)}</small>` : ""}</td>
+    <td class="right"><a class="btn ghost sm" href="${esc(rota("relatorios", l.tipo, l.id, l.ref))}">Abrir relatório</a> <button class="btn sm${l.enviado ? " ghost" : ""}" data-semcard="${esc(l.tipo)}|${esc(l.id)}|${l.ref}|${l.enviado ? "desfazer" : "marcar"}">${l.enviado ? "Desfazer envio" : "Marcar enviado"}</button></td></tr>`;
+  // Endereço do card de uma regra no mês de referência (sem card, a tela de NFs).
+  const hrefDaRegra = (regraId, ref) => { const c = cardsDo(ref).find(x => x.regras.some(r => r.id === regraId)); return c ? rota("fechar", ref, c.chave) : "#/notas"; };
+
+  // ───────── rateio por UC de uma usina no mês ("r" é a linha dela no motor) ─────────
+  const situacoes = () => Object.entries(P3.STATUS).map(([k, [l]]) => [k, l]);
+  function rateioHtml(us, r, comp) {
+    const topo = `<div class="inline" style="justify-content:space-between;margin:10px 0 8px"><span><b>${ver.usina(us.id)}</b><small class="muted" style="display:block">${ver.dono(us.dono_id)} · contrato ${fmt.brl(us.arrendamento_mensal)}/mês · geradora ${esc({ cliente: "paga pelo cliente", dono: "paga pelo dono", p3: "paga pela P3" }[us.geradora_paga_por || "cliente"])}</small></span>
+      <span class="inline" style="gap:6px">${r ? `<select data-status="${esc(us.id)}" aria-label="Situação de ${esc(us.nome)}" style="width:auto">${opts(situacoes(), r.status)}</select>` : ""}<button class="btn sm" data-ajustar="${esc(us.id)}">Ajustar mês</button></span></div>`;
+    if (!r) return `${topo}<p class="muted" style="margin:0">Sem arrendamento nem faturas em ${esc(fmt.mes(comp))}.</p>`;
+    const comGer = r.valorGeradora && r.geradoraPagaPor === "cliente";
+    const fatura = x => {
+      const f = db().faturas.find(y => y.uc_id === x.uc_id && y.competencia === comp);
+      return f ? `<a class="badge ok" href="${esc(rota("faturas", f.id))}" title="Abrir a fatura">lançada</a>` : `<a class="badge bad" href="${esc(rota("faturas", "lista", comp, x.uc_id))}" title="Ver as faturas desta UC">falta</a>`;
+    };
+    return `${topo}<div class="kpis fc-kpis" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:8px">
         ${kpi("Arrendamento", fmt.brl(r.arrendamento), r.arrendamentoOrigem === "mes" ? "ajustado neste mês" : "contratual")}
         ${kpi("Gestão P3", fmt.brl(r.gestao), r.gestaoModo === "pct" ? fmt.pctN(r.gestaoPct) : "valor fixo")}
-        ${kpi("Custos do dono", fmt.brl(r.custosDono + r.geradoraDono), r.custos.map(c => c.descricao).join(", ") || (r.geradoraDono ? "fatura da geradora" : "nenhum"))}
-        ${kpi("Líquido ao dono", fmt.brl(r.liquidoDono), "", "lead")}
+        ${kpi("Custos do dono", fmt.brl(r.custosDono + r.geradoraDono), esc(r.custos.map(c => c.descricao).join(", ")) || (r.geradoraDono ? "fatura da geradora" : "nenhum"))}
+        ${kpi("Líquido ao dono", fmt.brl(r.liquidoDono), "")}
         ${kpi("UC geradora", r.valorGeradora ? fmt.brl(r.valorGeradora) : "—", r.geracaoKwh ? `geração ${fmt.kwh(r.geracaoKwh)}` : "")}
       </div>
-      ${r.avisos.length ? `<div class="note warn" style="margin-bottom:10px">${r.avisos.map(esc).join("<br>")}</div>` : ""}
-      <div class="table-wrap"><table><thead><tr><th>UC · cliente</th><th class="n">% desta usina</th><th class="n">kWh recebidos</th><th class="n">Créditos na fatura</th><th class="n">Arrendamento</th>${r.valorGeradora && r.geradoraPagaPor === "cliente" ? `<th class="n">Geradora</th>` : ""}<th>Fatura</th></tr></thead>
-      <tbody>${r.ucs.map(x => { const uc = db().by.ucs.get(x.uc_id); return `<tr><td><b>${esc(ucNum(uc))}</b><small>${esc(nomeCliente(x.cliente_id))}${uc && uc.descricao ? " · " + esc(uc.descricao) : ""}</small></td><td class="n">${fmt.pctN(x.pct)}${x.pct < 100 ? `<small>${x.fontePct === "copel" ? "pelo demonstrativo Copel" : "pelo cadastro"}</small>` : ""}</td><td class="n">${fmt.kwh(x.kwh)}</td><td class="n pos">${fmt.brl(x.creditos)}</td><td class="n"><b>${fmt.brl(x.arrendamento)}</b></td>${r.valorGeradora && r.geradoraPagaPor === "cliente" ? `<td class="n">${fmt.brl(x.geradora)}</td>` : ""}<td>${x.temFatura ? badge("lançada", "ok") : badge("falta", "bad")}</td></tr>`; }).join("")}</tbody>
-      <tfoot><tr><td colspan="2">Total</td><td class="n">${fmt.kwh(r.kwhCompensado)}</td><td class="n">${fmt.brl(r.creditosClientes)}</td><td class="n">${fmt.brl(r.arrendamento - r.naoAtribuido)}${r.naoAtribuido ? `<small class="neg">${fmt.brl(r.naoAtribuido)} sem cliente</small>` : ""}</td>${r.valorGeradora && r.geradoraPagaPor === "cliente" ? `<td class="n">${fmt.brl(r.valorGeradora)}</td>` : ""}<td></td></tr></tfoot></table></div>
-    </div>`;
+      ${r.avisos.length ? `<div class="note warn" style="margin-bottom:8px">${r.avisos.map(esc).join("<br>")}</div>` : ""}
+      ${r.ucs.length ? `<div class="table-wrap" style="box-shadow:none"><table><thead><tr><th>UC · cliente</th><th class="n">% desta usina</th><th class="n">kWh recebidos</th><th class="n">Créditos na fatura</th><th class="n">Arrendamento</th>${comGer ? `<th class="n">Geradora</th>` : ""}<th>Fatura</th></tr></thead>
+        <tbody>${r.ucs.map(x => { const uc = db().by.ucs.get(x.uc_id); return `<tr><td><b>${ver.uc(x.uc_id)}</b><small>${x.cliente_id ? ver.cliente(x.cliente_id) : esc(nomeCliente(x.cliente_id))}${uc && uc.descricao ? " · " + esc(uc.descricao) : ""}</small></td><td class="n">${fmt.pctN(x.pct)}${x.pct < 100 ? `<small>${x.fontePct === "copel" ? "pelo demonstrativo Copel" : "pelo cadastro"}</small>` : ""}</td><td class="n">${fmt.kwh(x.kwh)}</td><td class="n pos">${fmt.brl(x.creditos)}</td><td class="n"><b>${fmt.brl(x.arrendamento)}</b></td>${comGer ? `<td class="n">${fmt.brl(x.geradora)}</td>` : ""}<td>${fatura(x)}</td></tr>`; }).join("")}</tbody>
+        <tfoot><tr><td colspan="2">Total</td><td class="n">${fmt.kwh(r.kwhCompensado)}</td><td class="n">${fmt.brl(r.creditosClientes)}</td><td class="n">${fmt.brl(r.arrendamento - r.naoAtribuido)}${r.naoAtribuido ? `<small class="neg">${fmt.brl(r.naoAtribuido)} sem cliente</small>` : ""}</td>${comGer ? `<td class="n">${fmt.brl(r.valorGeradora)}</td>` : ""}<td></td></tr></tfoot></table></div>` : `<p class="muted" style="margin:0">Nenhuma UC de cliente ligada a esta usina.</p>`}`;
   }
-  async function editarFechamento(usinaId, comp) {
-    const D = db();
+
+  // Janela "Ajustar mês". "aoSalvar" redesenha a tela de quem chamou; sem ele, recarrega tudo.
+  async function editarFechamento(usinaId, comp, aoSalvar) {
+    const D = db(), num = P3.num;
     const us = D.by.usinas.get(usinaId);
     const um = D.usinaMes.find(x => x.usina_id === usinaId && x.competencia === comp) || {};
     const custos = Array.isArray(um.custos) ? um.custos.slice() : [];
     const linhaMes = P3.calcMes(comp).usinas.find(x => x.usina_id === usinaId);
     const doFin = linhaMes ? linhaMes.custos.filter(c => c.origem !== "fechamento") : [];
-    const linhaCusto = (c, i) => `<div class="inline" data-c="${i}" style="margin-bottom:6px"><input placeholder="Descrição (ex.: arrendamento do terreno)" value="${esc(c.descricao || "")}" data-cd style="flex:2"><input placeholder="Valor" inputmode="decimal" value="${esc(c.valor ?? "")}" data-cv style="flex:1"><button class="btn ghost sm" data-crm>✕</button></div>`;
+    const linhaCusto = c => `<div class="inline" data-c style="margin-bottom:6px"><input placeholder="Descrição (ex.: arrendamento do terreno)" aria-label="Descrição do custo" value="${esc(c.descricao || "")}" data-cd style="flex:2"><input placeholder="Valor" aria-label="Valor do custo" inputmode="decimal" value="${esc(num.campo(c.valor))}" data-cv style="flex:1"><button type="button" class="btn ghost sm" data-crm aria-label="Tirar este custo">✕</button></div>`;
     const html = `<p class="muted" style="margin-top:0">${esc(us.nome)} · ${esc(fmt.mesLongo(comp))}. Deixe em branco para usar o valor do contrato da usina.</p>
       <div class="grid-form">
-        <label class="f">Arrendamento cobrado (R$)<input name="arrendamento" inputmode="decimal" value="${esc(um.arrendamento ?? "")}" placeholder="${esc(fmt.num(us.arrendamento_mensal, 2))} (contrato)"><small>0 = não houve cobrança neste mês</small></label>
+        <label class="f">Arrendamento cobrado (R$)<input name="arrendamento" data-num="dinheiro" inputmode="decimal" value="${esc(num.campo(um.arrendamento))}" placeholder="${esc(fmt.num(us.arrendamento_mensal, 2))} (contrato)"><small>0 = não houve cobrança neste mês</small></label>
         <label class="f">Gestão P3<select name="gestao_modo">${opts([["", `Igual à usina (${us.gestao_modo === "valor" ? fmt.brl(us.gestao_valor) : fmt.pctN(us.gestao_pct)})`], ["pct", "Percentual"], ["valor", "Valor fixo"]], um.gestao_modo || "")}</select></label>
-        <label class="f">Gestão %<input name="gestao_pct" inputmode="decimal" value="${esc(um.gestao_pct ?? "")}"></label>
-        <label class="f">Gestão valor fixo (R$)<input name="gestao_valor" inputmode="decimal" value="${esc(um.gestao_valor ?? "")}"></label>
-        <label class="f">Geração da usina (kWh)<input name="geracao_kwh" inputmode="decimal" value="${esc(um.geracao_kwh ?? "")}"><small>vem do demonstrativo da Copel</small></label>
-        <label class="f">Situação<select name="status">${opts(Object.entries(P3.STATUS).map(([k, [l]]) => [k, l]), um.status || "aberto")}</select></label>
+        <label class="f">Gestão %<input name="gestao_pct" data-num="medida" inputmode="decimal" value="${esc(num.campo(um.gestao_pct))}"></label>
+        <label class="f">Gestão valor fixo (R$)<input name="gestao_valor" data-num="dinheiro" inputmode="decimal" value="${esc(num.campo(um.gestao_valor))}"></label>
+        <label class="f">Geração da usina (kWh)<input name="geracao_kwh" data-num="dinheiro" inputmode="decimal" value="${esc(num.campo(um.geracao_kwh))}"><small>vem do demonstrativo da Copel</small></label>
+        <label class="f">Situação<select name="status">${opts(situacoes(), um.status || "aberto")}</select></label>
       </div>
       <hr class="sep"><b style="font-size:13px">Custos do dono neste mês</b><p class="muted" style="font-size:12.5px;margin:2px 0 8px">Saem do líquido do dono (manutenção, terreno, seguro…).</p>
       ${doFin.length ? `<div class="note" style="margin-bottom:8px"><b>Já entram sozinhos</b> (não precisa escrever aqui):${doFin.map(c => `<div class="linha-cat"><span>${esc(c.descricao)}${{ previsto: " · previsto pelo custo fixo", financeiro: " · do Financeiro", nf: " · da NF lançada", "nf-previsto": " · projetado pela regra da NF" }[c.origem] || ""}</span><b>${fmt.brl(c.valor)}</b></div>`).join("")}</div>` : ""}
-      <div id="custos">${custos.map(linhaCusto).join("")}</div><button class="btn sm" id="addCusto">+ outro custo</button>
+      <div id="custos">${custos.map(linhaCusto).join("")}</div><button type="button" class="btn sm" id="addCusto">+ outro custo</button>
       <hr class="sep"><label class="f">Observação<textarea name="obs">${esc(um.obs || "")}</textarea></label>`;
-    const p = modal("Fechamento do mês", html, {
+    const p = modal("Ajustar mês", html, {
       onSave: async bg => {
         const d = P3.formData(bg);
-        const lista = $$("[data-c]", bg).map(r => ({ descricao: $("[data-cd]", r).value.trim(), valor: Number(String($("[data-cv]", r).value).replace(/\./g, "").replace(",", ".")) || 0 })).filter(c => c.descricao || c.valor);
-        await api("fechamento", { method: "PUT", body: { usina_id: usinaId, competencia: comp, ...d, gestao_modo: d.gestao_modo || null, custos: lista } });
+        const lista = $$("[data-c]", bg).map(r => ({ descricao: $("[data-cd]", r).value.trim(), valor: num.dinheiro($("[data-cv]", r).value) })).filter(c => c.descricao || c.valor);
+        const ruim = lista.find(c => Number.isNaN(c.valor));
+        if (ruim) throw new Error(`Valor inválido no custo${ruim.descricao ? ` "${ruim.descricao}"` : ""}.`);
+        await api("fechamento", { method: "PUT", body: { usina_id: usinaId, competencia: comp, ...d, gestao_modo: d.gestao_modo || null, custos: lista.map(c => ({ ...c, valor: c.valor || 0 })) } });
         toast("Fechamento salvo.", "ok");
       }
     });
-    const bind = () => $$("[data-crm]").forEach(b => b.onclick = () => b.parentElement.remove());
-    $("#addCusto").onclick = () => { $("#custos").insertAdjacentHTML("beforeend", linhaCusto({}, Date.now())); bind(); };
-    bind();
-    if (await p) await P3.refresh();
+    const caixa = $("#custos");
+    caixa.onclick = e => { const b = e.target.closest("[data-crm]"); if (!b) return; b.parentElement.remove(); caixa.dispatchEvent(new Event("change", { bubbles: true })); };
+    $("#addCusto").onclick = () => { caixa.insertAdjacentHTML("beforeend", linhaCusto({})); $("[data-c]:last-child [data-cd]", caixa).focus(); };
+    if (await p) await (aoSalvar || P3.refresh)();
   }
 
+  // Número que fica vermelho quando não é zero.
+  const vermelho = q => q ? `<em class="neg" style="font-style:normal">${q}</em>` : "0";
+
+  window.P3_FECHAR = { dados, carregar, garantir, cardsDo, linha, mesesAbertos, mesInicial, abertos, semCard, semCardHoje, semCardHtml, hrefDaRegra, rateioHtml, vermelho };
   P3.editarFechamento = editarFechamento;
-  P3.register("fechamento", { render: fechamento });
 })();

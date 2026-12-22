@@ -23,7 +23,7 @@ test("evento do WhatsApp: compromisso, removido some, link do grupo", () => {
     { id: "e3", titulo: "Feito", dia: "2026-12-15", hora: "11:00", duracao_min: null, responsavel: "Eduardo", status: "feito", grupo_jid: "g2@g.us" },
   ] });
   assert.equal(r.length, 2);
-  assert.deepEqual(r[0], { id: "whatsapp:e1", fonte: "whatsapp", titulo: "Reunião Prisma", dia: "2026-12-15", ateDia: null, hora: "09:00", duracao: 30, quem: null, tipo: "compromisso", feito: false, link: { rota: "cerebro", grupo: "g1@g.us" } });
+  assert.deepEqual(r[0], { id: "whatsapp:e1", fonte: "whatsapp", titulo: "Reunião Prisma", dia: "2026-12-15", ateDia: null, hora: "09:00", duracao: 30, quem: null, tipo: "compromisso", feito: false, link: { rota: "cerebro", partes: ["grupo", "g1@g.us"] } });
   assert.equal(r[1].feito, true);
 });
 
@@ -43,8 +43,8 @@ test("contas: parcela, receber e pagar, com valor em reais", () => {
 });
 
 test("custo com o nome da usina", () => {
-  const [c] = A.montar({ custos: [{ id: "k1", descricao: "Limpeza", valor: 350, vencimento: "2026-12-18", status: "a_pagar", usina_id: "u1" }], usinas: [{ id: "u1", nome: "Rodney" }] });
-  assert.deepEqual(c, { id: "custo:k1", fonte: "custo", titulo: "Limpeza · Rodney R$ 350", dia: "2026-12-18", ateDia: null, hora: null, duracao: null, quem: null, tipo: "prazo", feito: false, link: { rota: "financeiro" } });
+  const [c] = A.montar({ custos: [{ id: "k1", descricao: "Limpeza", valor: 350, competencia: "2026-11", vencimento: "2026-12-18", status: "a_pagar", usina_id: "u1" }], usinas: [{ id: "u1", nome: "Rodney" }] });
+  assert.deepEqual(c, { id: "custo:k1", fonte: "custo", titulo: "Limpeza · Rodney R$ 350", dia: "2026-12-18", ateDia: null, hora: null, duracao: null, quem: null, tipo: "prazo", feito: false, link: { rota: "financeiro", partes: ["custos", "2026-11", "u1"] } });
   assert.equal(A.montar({ custos: [{ id: "k2", descricao: "X", valor: 1, vencimento: "2026-12-18", status: "pago", usina_id: "u1" }] })[0].feito, true);
 });
 
@@ -59,7 +59,7 @@ test("obra, laudo e ficha", () => {
     { id: "f3", periodo: null },
   ] }, "ficha");
   assert.equal(f.length, 2);
-  assert.deepEqual(f[0], { id: "ficha:f1:0", fonte: "ficha", titulo: "Férias do Rafael", dia: "2026-12-15", ateDia: "2026-12-17", hora: null, duracao: null, quem: null, tipo: "compromisso", feito: false, link: { rota: "cerebro" } });
+  assert.deepEqual(f[0], { id: "ficha:f1:0", fonte: "ficha", titulo: "Férias do Rafael", dia: "2026-12-15", ateDia: "2026-12-17", hora: null, duracao: null, quem: null, tipo: "compromisso", feito: false, link: { rota: "cerebro", partes: ["ficha", "f1"] } });
   assert.equal(f[1].id, "ficha:f2:0"); assert.equal(f[1].ateDia, null);
 });
 
@@ -84,7 +84,7 @@ test("google: o mesmo uid nas agendas do Eduardo e do Rafael vira 1 item de 'os 
 });
 
 test("fechamento: passos do mesmo card no mesmo dia viram um item; card repetido por competência não duplica", () => {
-  const card = { chave: "cli:prisma", titulo: "Prisma", passos: [
+  const card = { chave: "cli:prisma", comp: "2026-11", titulo: "Prisma", passos: [
     { id: "faturas", rotulo: "Faturas Copel do mês", feito: true, prazo: null },
     { id: "emissao", rotulo: "NF / boleto emitido", feito: true, prazo: "2026-12-05" },
     { id: "envio_cliente", rotulo: "Relatório e texto ao cliente", feito: false, prazo: "2026-12-05" },
@@ -92,7 +92,7 @@ test("fechamento: passos do mesmo card no mesmo dia viram um item; card repetido
   ] };
   const r = A.montar({ fechamento: [card, { chave: "cli:prisma", titulo: "Prisma", passos: [{ id: "repasse", rotulo: "Repasse ao dono e texto", feito: false, prazo: "2026-12-10" }] }] });
   assert.equal(r.length, 2);
-  assert.deepEqual(r[0], { id: "fechamento:cli:prisma:2026-12-05", fonte: "fechamento", titulo: "Fechamento Prisma: NF / boleto emitido + Relatório e texto ao cliente", dia: "2026-12-05", ateDia: null, hora: null, duracao: null, quem: null, tipo: "prazo", feito: false, link: { rota: "fechar" } });
+  assert.deepEqual(r[0], { id: "fechamento:cli:prisma:2026-12-05", fonte: "fechamento", titulo: "Fechamento Prisma: NF / boleto emitido + Relatório e texto ao cliente", dia: "2026-12-05", ateDia: null, hora: null, duracao: null, quem: null, tipo: "prazo", feito: false, link: { rota: "fechar", partes: ["2026-11", "cli:prisma"] } });
   assert.equal(r[1].titulo, "Fechamento Prisma: Repasse ao dono e texto");
   const feito = A.montar({ fechamento: [{ chave: "c", titulo: "X", passos: [{ id: "a", rotulo: "A", feito: true, prazo: "2026-12-05" }, { id: "b", rotulo: "B", feito: true, prazo: "2026-12-05" }] }] });
   assert.equal(feito[0].feito, true);
@@ -267,4 +267,100 @@ test("obra sem status conta como concluída (regra da tela de obras)", () => {
 
 test("obra em orçamento fica fora da agenda", () => {
   assert.deepEqual(A.montar({ obras: [{ id: "o1", nome: "X", data_inicio: "2026-12-15", status: "orcamento" }] }), []);
+});
+
+test("endereço de cada item: rota e o que identifica o registro", () => {
+  assert.equal(A.endereco({ rota: "obras", id: "o1" }), "#/obras/o1");
+  assert.equal(A.endereco({ rota: "fechar", partes: ["2026-11", "cli:c1|u1+u2"] }), "#/fechar/2026-11/cli%3Ac1%7Cu1%2Bu2");
+  assert.equal(A.endereco({ rota: "financeiro", partes: ["custos", "2026-11", null] }), "#/financeiro/custos/2026-11");
+  assert.equal(A.endereco(null), "");
+});
+
+test("google: evento que passa da meia-noite fica só no dia em que começa, com a duração certa", () => {
+  const [g] = A.montar({ google: [oc({ hora: "22:00", horaFim: "01:00", ateDia: "2026-12-16" })] });
+  assert.deepEqual([g.dia, g.ateDia, g.hora, g.duracao], ["2026-12-15", null, "22:00", 180]);
+  assert.equal(A.estado(g, em("2026-12-16", "00:30")), "acontecendo");
+  assert.equal(A.estado(g, em("2026-12-16", "01:00")), "passou");
+  const [m] = A.montar({ google: [oc({ hora: "20:00", horaFim: "00:00", ateDia: "2026-12-16" })] });
+  assert.deepEqual([m.ateDia, m.duracao], [null, 240]);
+});
+
+test("google: evento com hora de vários dias vira faixa de dias e não passa antes do fim", () => {
+  const [g] = A.montar({ google: [oc({ titulo: "Curso", hora: "08:00", horaFim: "17:00", ateDia: "2026-12-17" })] });
+  assert.deepEqual([g.titulo, g.dia, g.ateDia, g.hora, g.duracao], ["08:00 · Curso", "2026-12-15", "2026-12-17", null, null]);
+  assert.equal(A.estado(g, em("2026-12-16", "09:00")), "proximo");
+  assert.equal(A.estado(g, em("2026-12-18", "00:01")), "passou");
+  const [f] = A.montar({ google: [oc({ hora: "08:00", horaFim: "00:00", ateDia: "2026-12-18" })] });
+  assert.equal(f.ateDia, "2026-12-17"); // acaba à meia-noite: o dia 18 não conta
+});
+
+test("ficha: título com o nome, período só com fim, sem texto; concluída sai", () => {
+  const fichas = [
+    { id: "f1", nome: "Obra Modelo", periodo: { inicio: "2026-12-15", fim: "2026-12-17", texto: "Montagem" } },
+    { id: "f2", nome: "Cliente Exemplo", periodo: { fim: "2026-12-20" } },
+    { id: "f3", nome: "Já entregue", periodo: { inicio: "2026-12-15", texto: "Entrega" } },
+  ];
+  const r = A.montar({ fichas, concluidas: { f3: "2026-12-10T12:00:00Z" } });
+  assert.deepEqual(r.map(i => [i.titulo, i.dia, i.ateDia]), [["Obra Modelo · Montagem", "2026-12-15", "2026-12-17"], ["Cliente Exemplo", "2026-12-20", null]]);
+});
+
+test("tarefa entregue espera o aceite: não conta como atrasada", () => {
+  const t = { id: "t1", titulo: "Projeto", prazo: "2026-12-10", status: "entregue" };
+  const [i] = A.montar({ tarefas: [t] });
+  assert.equal(A.estado(i, em("2026-12-15", "08:00")), "passou");
+  assert.equal(A.tarefaAtrasada(t, "2026-12-15"), false);
+  assert.equal(A.tarefaAtrasada({ ...t, status: "andamento" }, "2026-12-15"), true);
+  assert.equal(A.tarefaAtrasada({ ...t, status: "concluida" }, "2026-12-15"), false);
+  assert.equal(A.tarefaAtrasada({ ...t, status: "aberta", prazo: "2026-12-15" }, "2026-12-15"), false);
+});
+
+test("obra em estudo fica fora da agenda, como a em orçamento", () => {
+  assert.deepEqual(A.montar({ obras: [{ id: "o1", nome: "X", data_inicio: "2026-12-15", status: "estudo" }] }), []);
+});
+
+// Fechamento gerado como tarefa e o mesmo passo no cartão: um item só na agenda.
+const cartao = (passos, extra) => Object.assign({ chave: "cli:c1|u1", comp: "2026-11", titulo: "Cliente Um", cliente_id: "c1", regras: [{ id: "r1", tipo: "nf" }], passos }, extra);
+const envio = (feito, prazo = "2026-12-05") => ({ id: "envio_cliente", rotulo: "Relatório e texto ao cliente", feito, prazo });
+const emissao = (itens, prazo = "2026-12-05") => ({ id: "emissao", rotulo: "NF / boleto emitido", feito: itens.every(i => i.feito), prazo, itens });
+const tf = (chave, extra) => Object.assign({ id: "t|" + chave, titulo: "Tarefa " + chave, prazo: "2026-12-05", status: "aberta", origem_tipo: "fechamento", origem_id: chave }, extra);
+const titulos = (tarefas, cards) => A.montar({ tarefas, fechamento: cards }).map(i => i.titulo);
+
+test("fechamento repetido: a tarefa aberta fica e o passo igual do cartão sai", () => {
+  const passo = { id: "cliente_pagou", rotulo: "Cliente pagou", feito: false, prazo: "2026-12-05" };
+  assert.deepEqual(titulos([tf("2026-12|rel|cliente|c1")], [cartao([envio(false), passo])]), ["Tarefa 2026-12|rel|cliente|c1", "Fechamento Cliente Um: Cliente pagou"]);
+  // A tarefa remarcada para outro dia continua sendo o mesmo item.
+  assert.deepEqual(titulos([tf("2026-12|rel|cliente|c1", { prazo: "2026-12-09" })], [cartao([envio(false)])]), ["Tarefa 2026-12|rel|cliente|c1"]);
+});
+
+test("fechamento repetido: outro cliente, outro mês, tarefa cancelada ou sem prazo não escondem o cartão", () => {
+  const so = [cartao([envio(false)])], f = "Fechamento Cliente Um: Relatório e texto ao cliente";
+  assert.ok(titulos([tf("2026-12|rel|cliente|c2")], so).includes(f));
+  assert.ok(titulos([tf("2027-01|rel|cliente|c1")], so).includes(f));
+  assert.ok(titulos([tf("2026-12|rel|cliente|c1", { status: "cancelada" })], so).includes(f));
+  assert.ok(titulos([tf("2026-12|rel|cliente|c1", { prazo: null })], so).includes(f));
+  assert.ok(titulos([tf("2026-12|rel|dono|c1")], so).includes(f));
+});
+
+test("fechamento repetido: tarefa concluída com o passo ainda pendente deixa o pendente à vista", () => {
+  assert.deepEqual(titulos([tf("2026-12|rel|cliente|c1", { status: "concluida" })], [cartao([envio(false)])]), ["Fechamento Cliente Um: Relatório e texto ao cliente"]);
+  assert.deepEqual(titulos([tf("2026-12|rel|cliente|c1", { status: "concluida" })], [cartao([envio(true)])]), ["Tarefa 2026-12|rel|cliente|c1"]);
+});
+
+test("fechamento repetido: na emissão, só some o que tem tarefa", () => {
+  const itens = [{ rotulo: "NF da P3", feito: false, regra_id: "r1" }, { rotulo: "Boleto da NF", feito: false, regra_id: "r1" }];
+  assert.deepEqual(titulos([tf("2026-12|nf|r1")], [cartao([emissao(itens)])]), ["Tarefa 2026-12|nf|r1", "Fechamento Cliente Um: Boleto da NF"]);
+  assert.deepEqual(titulos([tf("2026-12|nf|r1"), tf("2026-12|nfboleto|r1")], [cartao([emissao(itens)])]), ["Tarefa 2026-12|nf|r1", "Tarefa 2026-12|nfboleto|r1"]);
+  assert.deepEqual(titulos([tf("2026-12|boleto|r9")], [cartao([emissao([{ rotulo: "Boleto", feito: false, regra_id: "r9" }])])]), ["Tarefa 2026-12|boleto|r9"]);
+});
+
+test("montar não muda as listas que recebe", () => {
+  const cards = [cartao([emissao([{ rotulo: "NF da P3", feito: false, regra_id: "r1" }, { rotulo: "Boleto da NF", feito: false, regra_id: "r1" }])])], antes = JSON.stringify(cards);
+  A.montar({ tarefas: [tf("2026-12|nf|r1")], fechamento: cards });
+  assert.equal(JSON.stringify(cards), antes);
+});
+
+test("fechamento: o mesmo passo em dois meses abre o mês que ainda está pendente", () => {
+  const p = feito => [{ id: "repasse", rotulo: "Repasse", feito, prazo: "2026-12-10" }];
+  const [i] = A.montar({ fechamento: [cartao(p(true), { comp: "2026-10" }), cartao(p(false))] });
+  assert.deepEqual(i.link.partes, ["2026-11", "cli:c1|u1"]);
 });

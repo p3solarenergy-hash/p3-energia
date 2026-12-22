@@ -4,11 +4,13 @@
 // Mais tarde, as usinas arrendadas à Uby entram no mesmo controle (o lote passa a ser a usina).
 (function () {
   "use strict";
-  const { esc, $, $$, fmt, api, toast, opts, modal, confirmar, formData, kpi, badge, db } = window.P3;
-  const n = v => { if (v == null || v === "") return 0; if (typeof v === "number") return v; let s = String(v).trim().replace(/[R$\s]/g, ""); if (/,/.test(s)) s = s.replace(/\./g, "").replace(",", "."); else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ""); const x = Number(s); return Number.isFinite(x) ? x : 0; };
+  const { esc, $, $$, fmt, api, toast, opts, modal, confirmar, formData, kpi, badge, db, ver, lk, rota } = window.P3;
+  const N = window.P3.num;
+  // kWh e R$ (1.500 = mil e quinhentos); preço por kWh é medida (0.450 = 0,45).
+  const n = v => N.valor(v), preco = v => N.valor(v, "medida");
   const r2 = v => Math.round(v * 100) / 100;
   const num = (v, d = 0) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
-  const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const hoje = window.P3.hoje;
   const vazio = v => v === "" || v == null;
   const TOL = 1; // kWh de diferença tolerada entre Copel e Uby
   let lotes = [], movs = [];
@@ -17,8 +19,8 @@
   // Valores de um mês: o kWh da fatura Copel é o que vale; sem fatura, usa o da Uby.
   function calcMov(l, m) {
     const kwh = !vazio(m.kwh_fatura) ? n(m.kwh_fatura) : n(m.kwh_uby);
-    const uby = vazio(m.valor_uby) ? r2(kwh * n(l.preco_uby_kwh)) : n(m.valor_uby);
-    const dono = vazio(m.valor_dono) ? r2(kwh * n(l.preco_dono_kwh)) : n(m.valor_dono);
+    const uby = vazio(m.valor_uby) ? r2(kwh * preco(l.preco_uby_kwh)) : n(m.valor_uby);
+    const dono = vazio(m.valor_dono) ? r2(kwh * preco(l.preco_dono_kwh)) : n(m.valor_dono);
     const confere = vazio(m.kwh_fatura) || vazio(m.kwh_uby) ? null : Math.abs(n(m.kwh_fatura) - n(m.kwh_uby)) <= TOL;
     return { kwh, uby, dono, p3: r2(uby - dono), confere };
   }
@@ -32,12 +34,22 @@
       p3: r2(cs.reduce((s, x) => s + x.c.p3, 0)), divergencias: cs.filter(x => x.c.confere === false).length };
   }
 
-  async function render(main) {
+  const recarregar = () => Promise.all([carregar(), window.P3.load()]); // a base das outras telas também muda
+  // Endereço: #/creditos/<lote> abre a lista já no lote.
+  async function render(main, params) {
+    const ainda = window.P3.vez(), alvo = params && params[0] ? window.P3.idDoLink() : null;
     main.innerHTML = `<div class="loading">Carregando os créditos…</div>`;
-    try { await carregar(); } catch (e) { main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
-    if (window.P3.state.route !== "creditos") return;
+    try { await carregar(); } catch (e) { if (ainda()) main.innerHTML = `<div class="note bad">Não consegui carregar os créditos: ${esc(e.message)} <button class="btn sm" onclick="P3.refresh()">Tentar de novo</button></div>`; return; }
+    if (!ainda()) return;
     desenhar(main);
+    if (!alvo) return;
+    const el = $$("[data-cartao]", main).find(x => x.dataset.cartao === alvo);
+    if (!el) return toast("Lote não encontrado: ele pode ter sido excluído.", "bad");
+    el.style.outline = "2px solid var(--brand)"; setTimeout(() => { el.scrollIntoView({ block: "start" }); }, 60);
   }
+
+  const digitos = s => String(s || "").replace(/\D/g, "").replace(/^0+/, "");
+  const ucDestino = numero => { const k = digitos(numero), uc = k && db().ucs.find(u => [u.numero, u.numero_conces].some(x => x && digitos(x) === k)); return uc ? ver.uc(uc.id, numero) : esc(numero); };
 
   function desenhar(main) {
     const rs = lotes.map(l => ({ l, r: resumo(l) }));
@@ -53,9 +65,9 @@
         ${kpi("A repassar aos donos", fmt.brl(soma("aPagar")), "meses em aberto")}
         ${kpi("Resultado P3", fmt.brl(soma("p3")), "diferença acumulada")}
       </div>
-      ${rs.map(({ l, r }) => `<div class="section card">
+      ${rs.map(({ l, r }) => `<div class="section card" data-cartao="${esc(l.id)}" style="scroll-margin-top:120px">
         <div class="section-head" style="margin:0 0 10px"><div><h2>${esc(l.nome)} ${l.status === "encerrado" ? badge("Encerrado", "") : ""}</h2>
-          <p>${l.usina_id ? `${esc((db().by.usinas.get(l.usina_id) || {}).nome || "Usina")} · ` : ""}${esc(l.dono_nome || (db().by.donos.get(l.dono_id) || {}).nome || "Dono")} → ${esc(l.destino_nome || l.arrendatario || "Uby")}${l.uc_destino ? ` · UC ${esc(l.uc_destino)}` : ""} · Uby paga R$ ${num(l.preco_uby_kwh, 4)}/kWh · dono recebe R$ ${num(l.preco_dono_kwh, 4)}/kWh</p></div>
+          <p>${l.usina_id ? `${ver.usina(l.usina_id)} · ` : ""}${l.dono_id ? ver.dono(l.dono_id, l.dono_nome || undefined) : esc(l.dono_nome || "Dono")} → ${esc(l.destino_nome || l.arrendatario || "Uby")}${l.uc_destino ? ` · UC ${ucDestino(l.uc_destino)}` : ""} · Uby paga R$ ${num(l.preco_uby_kwh, 4)}/kWh · dono recebe R$ ${num(l.preco_dono_kwh, 4)}/kWh</p></div>
           <div class="actions"><button class="btn sm" data-mes="${esc(l.id)}">+ Mês</button><button class="btn ghost sm" data-lote="${esc(l.id)}">Editar</button></div></div>
         <div class="kpis" style="margin-bottom:10px">
           ${kpi("Transferido", `${num(l.kwh_transferidos)} kWh`, l.data_transferencia ? `em ${fmt.data(l.data_transferencia)}` : "")}
@@ -65,7 +77,7 @@
         </div>
         ${r.ms.length ? `<div class="table-wrap"><table><thead><tr><th>Mês</th><th class="n">kWh Copel</th><th class="n">kWh Uby</th><th>Conferência</th><th class="n">Uby paga</th><th class="n">Dono recebe</th><th class="n">P3</th><th>Uby</th><th>Dono</th><th></th></tr></thead><tbody>
           ${r.ms.slice().reverse().map(({ m, c }) => `<tr>
-            <td>${esc(fmt.mes(m.competencia))}${m.fatura_ref ? `<small>${esc(m.fatura_ref)}</small>` : ""}</td>
+            <td>${l.usina_id ? lk(rota("energia", l.usina_id, m.competencia), fmt.mes(m.competencia), "Ver a energia da usina no mês") : esc(fmt.mes(m.competencia))}${m.fatura_ref ? `<small>${esc(m.fatura_ref)}</small>` : ""}</td>
             <td class="n">${vazio(m.kwh_fatura) ? "—" : num(m.kwh_fatura)}</td><td class="n">${vazio(m.kwh_uby) ? "—" : num(m.kwh_uby)}</td>
             <td>${c.confere === true ? badge("Confere", "ok") : c.confere === false ? badge(`Diferença ${num(n(m.kwh_fatura) - n(m.kwh_uby))} kWh`, "bad") : badge(vazio(m.kwh_uby) ? "Falta Uby" : "Falta fatura", "warn")}</td>
             <td class="n">${fmt.brl(c.uby)}</td><td class="n">${fmt.brl(c.dono)}</td><td class="n">${fmt.brl(c.p3)}</td>
@@ -78,25 +90,29 @@
     $$("[data-mes]", main).forEach(b => b.onclick = () => { const l = lotes.find(x => x.id === b.dataset.mes); editarMov(main, l, { lote_id: l.id, competencia: hoje().slice(0, 7) }); });
     $$("[data-edm]", main).forEach(b => b.onclick = () => { const m = movs.find(x => x.id === b.dataset.edm); editarMov(main, lotes.find(l => l.id === m.lote_id), m); });
     const marcar = (attr, campo, msg) => $$(`[data-${attr}]`, main).forEach(b => b.onclick = async () => {
-      try { await api(`creditos_mov/${encodeURIComponent(b.dataset[attr])}`, { method: "PUT", body: { [campo]: hoje() } }); toast(msg, "ok"); await carregar(); desenhar(main); } catch (e) { toast(e.message, "bad"); }
+      b.disabled = true;
+      try { await api(`creditos_mov/${encodeURIComponent(b.dataset[attr])}`, { method: "PUT", body: { [campo]: hoje() } }); toast(msg, "ok"); await voltar(main); } catch (e) { b.disabled = false; toast(e.message, "bad"); }
     });
     marcar("rec", "recebido_uby", "Recebimento da Uby marcado.");
     marcar("pag", "pago_dono", "Repasse ao dono marcado.");
   }
 
-  const valorCampo = v => String(v ?? "").replace(/^(-?\d+)\.(\d+)$/, "$1,$2");
+  // Depois de gravar: busca de novo e redesenha, se a pessoa ainda estiver nesta tela.
+  async function voltar(main) { const ainda = window.P3.vez(); await recarregar(); if (ainda()) desenhar(main); }
+  const fechar = bg => $("footer [data-x]", bg).click();
+  const valorCampo = (v, tipo) => (tipo ? N.campo(v) : String(v ?? ""));
 
   async function editarLote(main, orig) {
     const l = { ...orig };
-    const campo = (k, rot, extra = "", cls = "") => `<label class="f ${cls}">${rot}<input name="${k}" value="${esc(valorCampo(l[k]))}" ${extra}></label>`;
+    const campo = (k, rot, extra = "", cls = "", tipo = "") => `<label class="f ${cls}">${rot}<input name="${k}" value="${esc(valorCampo(l[k], tipo))}" ${tipo ? `data-num="${tipo}" inputmode="decimal"` : ""} ${extra}></label>`;
     const html = `<div class="grid-form">
       ${campo("nome", "Nome do lote", 'placeholder="Ex.: Créditos Fulano → Posto Central DC"', "wide")}
       <label class="f">Usina<select name="usina_id">${opts(db().usinas.map(u => [u.id, u.nome]), l.usina_id, "— (sem usina)")}</select></label>
       <label class="f">Dono dos créditos<select name="dono_id">${opts(db().donos.map(d => [d.id, d.nome]), l.dono_id, "— (digite ao lado)")}</select></label>
       ${campo("dono_nome", "Ou o nome do dono")}
       ${campo("uc_origem", "UC de origem dos créditos")}${campo("uc_destino", "UC de destino (Uby)")}${campo("destino_nome", "Nome do destino", 'placeholder="Posto Central DC"')}
-      ${campo("kwh_transferidos", "kWh transferidos", 'inputmode="decimal"')}${campo("data_transferencia", "Data da transferência", 'type="date"')}
-      ${campo("preco_uby_kwh", "Uby paga (R$/kWh compensado)", 'inputmode="decimal"')}${campo("preco_dono_kwh", "Dono recebe (R$/kWh)", 'inputmode="decimal"')}
+      ${campo("kwh_transferidos", "kWh transferidos", "", "", "dinheiro")}${campo("data_transferencia", "Data da transferência", 'type="date"')}
+      ${campo("preco_uby_kwh", "Uby paga (R$/kWh compensado)", "", "", "medida")}${campo("preco_dono_kwh", "Dono recebe (R$/kWh)", "", "", "medida")}
       ${campo("uby_ref", "Referência na plataforma da Uby (opcional)")}
       <label class="f">Situação<select name="status">${opts([["ativo", "Ativo"], ["encerrado", "Encerrado"]], l.status || "ativo")}</select></label>
       ${campo("obs", "Observações", "", "wide")}</div>
@@ -104,7 +120,7 @@
     const ok = modal(l.id ? l.nome : "Novo lote de créditos", html, { wide: true, onSave: async el => {
       const f = formData(el);
       if (!f.nome.trim()) throw new Error("Dê um nome ao lote.");
-      for (const k of ["kwh_transferidos", "preco_uby_kwh", "preco_dono_kwh"]) f[k] = f[k] === "" ? null : n(f[k]);
+      for (const k of ["kwh_transferidos", "preco_uby_kwh", "preco_dono_kwh"]) if (f[k] === "") f[k] = null;
       if (f.usina_id && !f.dono_id) f.dono_id = (db().by.usinas.get(f.usina_id) || {}).dono_id || null;
       for (const k of ["usina_id", "dono_id", "dono_nome", "uc_origem", "uc_destino", "destino_nome", "uby_ref", "obs", "data_transferencia"]) if (!f[k]) f[k] = null;
       return l.id ? api(`creditos_lotes/${encodeURIComponent(l.id)}`, { method: "PUT", body: f }) : api("creditos_lotes", { method: "POST", body: f });
@@ -114,23 +130,23 @@
     if (exc) exc.onclick = async () => {
       if (movs.some(m => m.lote_id === l.id)) return toast("Exclua os meses lançados antes.", "bad");
       if (!await confirmar("Excluir lote", `Excluir "${esc(l.nome)}"?`, "Excluir")) return;
-      try { await api(`creditos_lotes/${encodeURIComponent(l.id)}`, { method: "DELETE" }); $("[data-x]", bg).click(); await carregar(); desenhar(main); } catch (e) { toast(e.message, "bad"); }
+      try { await api(`creditos_lotes/${encodeURIComponent(l.id)}`, { method: "DELETE" }); toast("Excluído.", "ok"); fechar(bg); await voltar(main); } catch (e) { toast(e.message, "bad"); }
     };
-    if (await ok) { toast("Lote salvo.", "ok"); await carregar(); desenhar(main); }
+    if (await ok) { toast("Lote salvo.", "ok"); await voltar(main); }
   }
 
   async function editarMov(main, l, orig) {
     const m = { ...orig };
-    const campo = (k, rot, extra = "") => `<label class="f">${rot}<input name="${k}" value="${esc(valorCampo(m[k]))}" ${extra}></label>`;
+    const campo = (k, rot, extra = "", tipo = "") => `<label class="f">${rot}<input name="${k}" value="${esc(valorCampo(m[k], tipo))}" ${tipo ? `data-num="${tipo}" inputmode="decimal"` : ""} ${extra}></label>`;
     const html = `<div class="grid-form">
       ${campo("competencia", "Mês", 'type="month"')}
       <div class="f wide"><span><label class="btn sm" for="crFat">Ler fatura Copel da UC de destino</label><input type="file" id="crFat" accept="application/pdf,.pdf" hidden> <span class="muted" id="crFatMsg" style="font-size:12.5px">Puxa o kWh compensado e confere a UC.</span></span></div>
-      ${campo("kwh_fatura", "kWh compensado na fatura Copel", 'inputmode="decimal"')}
-      ${campo("kwh_uby", "kWh registrado na plataforma da Uby", 'inputmode="decimal"')}
+      ${campo("kwh_fatura", "kWh compensado na fatura Copel", "", "dinheiro")}
+      ${campo("kwh_uby", "kWh registrado na plataforma da Uby", "", "dinheiro")}
       <div class="f"><span><button type="button" class="btn sm" id="crUby">Buscar na Uby</button> <span class="muted" id="crUbyMsg" style="font-size:12.5px"></span></span></div>
       ${campo("fatura_ref", "Referência da fatura")}
-      ${campo("valor_uby", "Uby paga (R$) — vazio = kWh × preço", 'inputmode="decimal"')}
-      ${campo("valor_dono", "Dono recebe (R$) — vazio = kWh × preço", 'inputmode="decimal"')}
+      ${campo("valor_uby", "Uby paga (R$) — vazio = kWh × preço", "", "dinheiro")}
+      ${campo("valor_dono", "Dono recebe (R$) — vazio = kWh × preço", "", "dinheiro")}
       ${campo("recebido_uby", "Recebido da Uby em", 'type="date"')}${campo("pago_dono", "Repassado ao dono em", 'type="date"')}
       <label class="f wide">Observações<input name="obs" value="${esc(m.obs || "")}"></label>
       <p class="muted wide" id="crConta" style="margin:0;font-size:12.5px"></p></div>
@@ -138,14 +154,16 @@
     const ok = modal(`${l.nome} · mês`, html, { wide: true, onSave: async el => {
       const f = formData(el);
       if (!f.competencia) throw new Error("Escolha o mês.");
-      for (const k of ["kwh_fatura", "kwh_uby", "valor_uby", "valor_dono"]) f[k] = f[k] === "" ? null : n(f[k]);
+      for (const k of ["kwh_fatura", "kwh_uby", "valor_uby", "valor_dono"]) if (f[k] === "") f[k] = null;
       for (const k of ["fatura_ref", "recebido_uby", "pago_dono", "obs"]) if (!f[k]) f[k] = null;
       f.lote_id = l.id;
       return m.id ? api(`creditos_mov/${encodeURIComponent(m.id)}`, { method: "PUT", body: f }) : api("creditos_mov", { method: "POST", body: f });
     } });
     const bgs = document.querySelectorAll(".modal-bg"), bg = bgs[bgs.length - 1], sel = k => $(`[name="${k}"]`, bg);
     const conta = () => {
-      const c = calcMov(l, formData(bg));
+      const f = formData(bg), c = calcMov(l, f);
+      const ruim = ["kwh_fatura", "kwh_uby", "valor_uby", "valor_dono"].some(k => f[k] !== "" && typeof f[k] !== "number");
+      if (ruim) { $("#crConta", bg).textContent = "Há um valor que não é número."; return; }
       $("#crConta", bg).textContent = `${num(c.kwh)} kWh · Uby paga ${fmt.brl(c.uby)} · dono recebe ${fmt.brl(c.dono)} · P3 fica com ${fmt.brl(c.p3)}${c.confere === false ? " · ATENÇÃO: Copel e Uby não batem" : c.confere ? " · Copel e Uby conferem" : ""}`;
     };
     $$("[name]", bg).forEach(i => i.addEventListener("input", conta)); conta();
@@ -156,9 +174,8 @@
         const r = await api("ler-pdf", { method: "POST", raw: true, body: arq, headers: { "X-Nome": encodeURIComponent(arq.name || "fatura.pdf"), "X-So-Ler": "1" } });
         if (!r.ok) throw new Error(r.erro || "Não consegui ler a fatura.");
         const f = r.campos || {}, uc = String(f.uc || f.ucConces || "");
-        const dig = s => String(s || "").replace(/\D/g, "").replace(/^0+/, "");
-        const outra = l.uc_destino && uc && dig(f.uc) !== dig(l.uc_destino) && dig(f.ucConces) !== dig(l.uc_destino);
-        sel("kwh_fatura").value = String(f.compensadoKwh || 0);
+        const outra = l.uc_destino && uc && digitos(f.uc) !== digitos(l.uc_destino) && digitos(f.ucConces) !== digitos(l.uc_destino);
+        sel("kwh_fatura").value = N.campo(f.compensadoKwh || 0);
         sel("fatura_ref").value = `Copel ${f.referencia || ""} · UC ${uc}`;
         if (f.referencia) sel("competencia").value = f.referencia;
         conta();
@@ -175,15 +192,15 @@
         if (!r.ativa) throw new Error(r.erro || "Leitura da Uby desligada.");
         const x = (r.meses || []).find(y => y.competencia === comp);
         if (!x) { msg.textContent = `A Uby não tem registro de ${fmt.mes(comp)} para a UC ${l.uc_destino}.`; return; }
-        sel("kwh_uby").value = String(x.kwh); conta(); msg.textContent = `Uby: ${num(x.kwh)} kWh em ${fmt.mes(comp)}.`;
+        sel("kwh_uby").value = N.campo(x.kwh); conta(); msg.textContent = `Uby: ${num(x.kwh)} kWh em ${fmt.mes(comp)}.`;
       } catch (err) { msg.textContent = err.message; }
     };
     const exc = $("#cmExc", bg);
     if (exc) exc.onclick = async () => {
       if (!await confirmar("Excluir mês", "Excluir este mês do lote?", "Excluir")) return;
-      try { await api(`creditos_mov/${encodeURIComponent(m.id)}`, { method: "DELETE" }); $("[data-x]", bg).click(); await carregar(); desenhar(main); } catch (e) { toast(e.message, "bad"); }
+      try { await api(`creditos_mov/${encodeURIComponent(m.id)}`, { method: "DELETE" }); toast("Excluído.", "ok"); fechar(bg); await voltar(main); } catch (e) { toast(e.message, "bad"); }
     };
-    if (await ok) { toast("Mês salvo.", "ok"); await carregar(); desenhar(main); }
+    if (await ok) { toast("Mês salvo.", "ok"); await voltar(main); }
   }
 
   window.P3_CREDITOS = { calcMov, resumo };

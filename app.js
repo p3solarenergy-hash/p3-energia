@@ -176,11 +176,16 @@
   };
 
   // ───────── gráfico simples (barras lado a lado) ─────────
-  function chart(meses, series) {
+  // Barras por mês. "abrir(competencia)" devolve o endereço que a coluna abre ao ser clicada.
+  function chart(meses, series, abrir) {
     const max = Math.max(1, ...meses.flatMap(m => series.map(s => Math.abs(s.get(m)))));
-    return `<div class="chart" role="img" aria-label="Gráfico mensal">${meses.map(m => `<div class="col" title="${esc(fmt.mesLongo(m.competencia || m))}\n${series.map(s => `${s.label}: ${fmt.brl(s.get(m))}`).join("\n")}"><div style="display:flex;gap:2px;align-items:flex-end;height:100%">${series.map(s => `<i class="${s.cls}" style="flex:1;height:${Math.max(1, Math.abs(s.get(m)) / max * 140)}px"></i>`).join("")}</div></div>`).join("")}</div>
-      <div class="chart-l">${meses.map(m => `<span>${esc(fmt.mes(m.competencia || m))}</span>`).join("")}</div>
-      <div class="legend">${series.map(s => `<span><i class="${s.cls}" style="background:${s.cls === "a" ? "var(--brand)" : "var(--lime)"}"></i>${esc(s.label)}</span>`).join("")}</div>`;
+    const coluna = m => {
+      const c = m.competencia || m, h = abrir && abrir(c), t = h ? "a" : "div";
+      return `<${t} class="col"${h ? ` href="${esc(h)}"` : ' tabindex="0"'} aria-label="${esc(fmt.mesLongo(c))}: ${series.map(s => `${esc(s.label)} ${esc(fmt.brl(s.get(m)))}`).join(", ")}">${series.map(s => `<i class="${s.cls}" style="height:${Math.max(.6, Math.abs(s.get(m)) / max * 88).toFixed(1)}%"></i>`).join("")}<span class="dica" aria-hidden="true"><b>${esc(fmt.mesLongo(c))}</b>${series.map(s => `${esc(s.label)}: ${esc(fmt.brl(s.get(m)))}`).join("<br>")}</span></${t}>`;
+    };
+    return `<div class="chart" role="group" aria-label="Gráfico por mês">${meses.map(coluna).join("")}</div>
+      <div class="chart-l" aria-hidden="true">${meses.map(m => `<span>${esc(fmt.mes(m.competencia || m))}</span>`).join("")}</div>
+      <div class="legend">${series.map(s => `<span><i class="${s.cls}"></i>${esc(s.label)}</span>`).join("")}</div>`;
   }
 
   // ───────── rotas ─────────

@@ -10,13 +10,13 @@
                         (a Prisma paga 2 meses depois: a nota de dez é do mês de out)
     nota do card     = da regra, com referencia = mês; sem referencia, competencia = mês + atraso
     prazo de emissão = dia da regra no mês da emissão (mês + atraso, ou a competência da nota)
-    prazo relatório  = dia 5 de (mês + rel_atraso do cliente; padrão 1)
+    prazo relatório  = dia 5 de (mês + rel_atraso do cliente; padrão 1); o do dono, com o rel_atraso dele
   Números: só do motor (calcMes) e da conta de cobrança abaixo, a mesma das NFs e cobranças.
 */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(require("./motor"), require("./financeiro"));
-  else root.P3_FECH_CARDS = factory(root.P3_MOTOR, root.P3_FINANCEIRO);
-})(typeof self !== "undefined" ? self : this, function (motor, fin) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./motor"), require("./financeiro"), require("./numeros"));
+  else root.P3_FECH_CARDS = factory(root.P3_MOTOR, root.P3_FINANCEIRO, root.P3_NUM);
+})(typeof self !== "undefined" ? self : this, function (motor, fin, num) {
   "use strict";
   const n = v => Number(v) || 0;
   const r2 = motor.r2;
@@ -57,6 +57,8 @@
     return { arr, ger, uc, comUc, gest, custos, cobrar, repasse: Math.max(0, r2(cobrar - uc - gest - custos)), usinas, parcial, avisos };
   }
 
+  // Os envios são anotados desde out/26: antes disso não há como cobrar o que ninguém marcava.
+  const INICIO_ENVIOS = "2026-10";
   // Soma dias a uma data AAAA-MM-DD (vira o mês certo).
   const somaDias = (iso, d) => new Date(Date.parse(`${iso}T00:00:00Z`) + d * 86400000).toISOString().slice(0, 10);
   // Quantos meses depois do mês de referência o cliente é cobrado (o mesmo atraso do relatório; padrão 1).
@@ -74,6 +76,20 @@
   // A nota da regra para o mês do card.
   const notaDoMes = (notas, regra, comp, atraso = 1) => (notas || []).find(x => x.regra_id === regra.id && x.status !== "cancelada"
     && (x.referencia ? x.referencia === comp : x.competencia === motor.addMonths(comp, atraso))) || null;
+  // O que falta emitir: em cada regra ativa, os 3 últimos meses de emissão desde que ela existe, sem a nota do mês de
+  // referência. "comp" é o mês de emitir e "ref" o mês cobrado (o mesmo critério do passo "NF / boleto emitido").
+  function aEmitir(regras, notas, clientes, mesHoje) {
+    const out = [];
+    for (const r of (regras || []).filter(ativa)) {
+      const inicio = String(r.criado_em || "").slice(0, 7) || mesHoje;
+      const atraso = atrasoNf((clientes || []).find(c => c.id === r.cliente_id));
+      for (const comp of [motor.addMonths(mesHoje, -2), motor.addMonths(mesHoje, -1), mesHoje]) {
+        const ref = motor.addMonths(comp, -atraso);
+        if (comp >= inicio && !notaDoMes(notas, r, ref, atraso)) out.push({ regra: r, comp, ref });
+      }
+    }
+    return out;
+  }
   const marcaDe = (marcas, chave, comp, passo) => (marcas || []).find(x => x.chave === chave && x.competencia === comp && x.passo === passo) || null;
 
   function montarCards(db, comp, extra) {
@@ -131,16 +147,17 @@
       const passos = [];
 
       // 1 — faturas: UCs vinculadas e geradoras das usinas com fatura no mês.
-      const faltaFat = [];
+      const faltaFat = [], ucsSemFat = [];
       for (const u of us) {
         const row = rows.find(r => r.usina_id === u.id);
         const vinc = (db.vinculos || []).filter(v => v.usina_id === u.id && ucs.get(v.uc_id) && ucs.get(v.uc_id).ativa !== 0);
         const comFat = new Set((db.faturas || []).filter(f => f.competencia === comp).map(f => f.uc_id));
         const ger = (db.ucs || []).filter(x => x.usina_geradora_id === u.id && x.ativa !== 0);
-        const falta = vinc.filter(v => !comFat.has(v.uc_id)).length + ger.filter(x => !comFat.has(x.id)).length;
+        const semFat = [...vinc.map(v => v.uc_id), ...ger.map(x => x.id)].filter(id => !comFat.has(id)), falta = semFat.length;
+        ucsSemFat.push(...semFat);
         if (falta || (!row && (vinc.length || ger.length))) faltaFat.push(`${u.nome}: ${falta || "todas"} fatura(s)`);
       }
-      passos.push({ id: "faturas", rotulo: "Faturas Copel do mês", feito: !faltaFat.length, manual: false, prazo: null, detalhe: faltaFat.join(" · ") });
+      passos.push({ id: "faturas", rotulo: "Faturas Copel do mês", feito: !faltaFat.length, manual: false, prazo: null, detalhe: faltaFat.join(" · "), ucs: [...new Set(ucsSemFat)] });
 
       // 2 — arrendamento confirmado em cada usina. Usina com lote em Créditos arrendados (Garcia): o valor do mês é o
       // do lote (kWh da fatura × preço do dono, como no relatório de créditos); feito quando o mês está lançado lá.
@@ -231,7 +248,18 @@
             : regrasRepasse.every(r => { const x = notaDoMes(notas, r, comp, atrasoNf(cli)); return x && x.repasse_status === "pago"; });
           const textoEnviado = card.dono_ids.every(d => envios.some(e => e.tipo === "dono" && e.dono_id === d && e.referencia === comp));
           const prazoRepasse = somaDias(pagou && pagou.feito_em ? String(pagou.feito_em).slice(0, 10) : prazoPagou, 5);
-          passos.push({ id: "repasse", rotulo: "Repasse ao dono e texto", feito: repassado && textoEnviado, manual, prazo: prazoRepasse, repassado, textoEnviado, detalhe: "" });
+          passos.push({ id: "repasse", rotulo: "Repasse ao dono e texto", feito: repassado && textoEnviado, manual, prazo: prazoRepasse, repassado, textoEnviado, donos: card.dono_ids, detalhe: "" });
+        }
+      }
+
+      // Relatório ao dono onde não há repasse (com repasse, o texto do dono já faz parte daquele passo).
+      if (comp >= INICIO_ENVIOS && !passos.some(p => p.id === "repasse")) {
+        const recebem = card.dono_ids.map(id => (db.donos || []).find(d => d.id === id)).filter(Boolean)
+          .map(d => ({ id: d.id, atraso: vazio(d.rel_atraso) ? 1 : n(d.rel_atraso) })).filter(d => d.atraso >= 0);
+        if (recebem.length) {
+          const envs = recebem.map(d => envios.find(e => e.tipo === "dono" && e.dono_id === d.id && e.referencia === comp));
+          passos.push({ id: "envio_dono", rotulo: "Relatório ao dono", feito: envs.every(Boolean), manual: false, donos: recebem.map(d => d.id),
+            prazo: recebem.map(d => dia(motor.addMonths(comp, d.atraso), 5)).sort()[0], detalhe: envs.every(Boolean) && envs[0].enviado_em ? `enviado ${envs[0].enviado_em}` : "" });
         }
       }
 
@@ -248,6 +276,17 @@
     return cards.flatMap(c => c.passos.filter(p => !p.feito).map(p => ({ chave: c.chave, rotulo: `${c.titulo} · ${p.rotulo}`, passo: p.id, prazo: p.prazo || null, atrasado: !!p.atrasado })))
       .sort((a, b) => (a.prazo || "9999").localeCompare(b.prazo || "9999"));
   }
+
+  // O próximo passo de um card: o que falta com o prazo mais cedo; sem prazo, na ordem do card.
+  const proximoPasso = card => card.passos.filter(p => !p.feito).sort((a, b) => (a.prazo || "9999").localeCompare(b.prazo || "9999"))[0] || null;
+
+  // Notas do card que têm repasse ao dono, e o card de uma nota qualquer.
+  const notasDeRepasse = card => card.notas.filter(x => Number((card.regras.find(r => r.id === x.regra_id) || {}).repasse) === 1);
+  const cardDaNota = (cards, nota) => (cards || []).find(c => c.notas.some(x => x.id === nota.id)) || null;
+  // O que se grava na nota ao marcar o repasse. Uma nota de repasse no card: vai o valor de hoje, com os custos
+  // lançados depois dela. Várias, ou nota sem card: só a marca, porque não há como dividir o valor.
+  const corpoRepasse = (card, data) => ({ repasse_status: "pago", repasse_em: data,
+    ...(card && notasDeRepasse(card).length === 1 ? { repasse_valor: card.valores.repasse, custos_valor: card.custosRepasse } : {}) });
 
   // ───────── textos ─────────
   const brl = (v, idioma) => {
@@ -267,8 +306,9 @@
   // Linhas da cobrança do mês, para ir junto com o texto do relatório do cliente (português).
   function textoCobranca(card) {
     const cob = card.cobranca || { usinas: [], uc: 0, cobrar: card.valores.cobrar };
-    const em = card.passos.find(p => p.id === "emissao");
-    const venc = (card.notas[0] && card.notas[0].vencimento) || (em && em.prazo) || null;
+    // Vencimento: o do boleto lançado; sem ele, o prazo do pagamento (e não o dia de emitir a nota).
+    const boleto = card.notas.find(ehBoleto), pagar = card.passos.find(p => p.id === "cliente_pagou");
+    const venc = (boleto && boleto.data_emissao) || (pagar && pagar.prazo) || null;
     return [
       `🧾 *Cobrança de ${mesNome(card.usinas[0] ? card.usinas[0].competencia : "", "pt")}*`,
       ...cob.usinas.map(u => `• Arrendamento ${u.nome}: ${brl(u.arr)}`),
@@ -298,18 +338,17 @@
     return linhas.join("\n");
   }
 
-  // Valor digitado no card: aceita "3613.50", "3.613,50" e "3613,5". Vazio = valor do contrato; usina de
+  // Valor digitado no card: aceita "3613.50", "3.613,50", "3.613" e "3613,5". Vazio = valor do contrato; usina de
   // arrendamento variável (contrato 0) exige o valor.
   function lerArrendamento(txt, usina) {
-    const s = String(txt == null ? "" : txt).trim();
-    if (s === "") {
+    const v = num.dinheiro(txt);
+    if (v === null) {
       if (!n(usina && usina.arrendamento_mensal)) throw new Error("Informe o valor do arrendamento deste mês (contrato variável).");
       return n(usina.arrendamento_mensal);
     }
-    const v = Number(/,/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s);
     if (!Number.isFinite(v) || v < 0) throw new Error("Valor inválido.");
     return r2(v);
   }
 
-  return { lerArrendamento, cobranca, prazoPagamento, montarCards, pendencias, notaDoMes, atrasoNf, textoCobranca, textoDono };
+  return { INICIO_ENVIOS, lerArrendamento, cobranca, prazoPagamento, montarCards, pendencias, proximoPasso, notaDoMes, aEmitir, atrasoNf, notasDeRepasse, cardDaNota, corpoRepasse, textoCobranca, textoDono };
 });

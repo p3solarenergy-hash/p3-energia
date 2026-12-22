@@ -4,19 +4,28 @@
   const { api, fmt, esc, $, $$, kpi, opts, confirmar, toast, M } = P3;
   const PJ = window.P3_PROJECAO;
   const novo = () => ({ id: null, nome: "", cliente: "", contas: [], params: { acordo: "fixo", valorFixo: "", valorKwh: "", desconto: 20, cobertura: 100, geracaoUsina: "", ano: "", bandeira: "fatura", manterCreditosAtuais: true, fioBBase: "" } });
-  const ui = { lista: null, atual: novo(), lendo: 0 };
-  const num = v => { const s = String(v ?? "").trim(); return s === "" ? "" : Number(/,/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s); };
+  const ui = { lista: null, atual: novo(), lendo: 0, sujo: false };
+  // Os campos guardam número (PJ.lerCampo); vazio ou texto que não é número conta como não informado.
+  const num = v => typeof v === "number" ? v : "";
   const n6 = v => fmt.num(v, 6);
+  // Preço por kWh com todas as casas do acordo (R$ 0,565), sem arredondar para centavos.
+  const porKwh = (v, casas) => `R$ ${(Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: casas || 6 })}`;
   // Número da lista de projeções salvas, conforme a visão salva.
   const resumoTxt = s => !s ? "" : s.visao === "dono" && s.donoLiquido != null ? `dono ${fmt.brl(s.donoLiquido)}/ano`
     : s.visao === "todos" && s.p3Lucro != null ? `P3 ${fmt.brl(s.p3Lucro)}/ano` : s.economia != null ? fmt.brl(s.economia) + "/ano" : "";
 
   async function render(main, params) {
-    ui.lista = await api("projecoes");
-    if (params && params[0] && (!ui.atual.id || ui.atual.id !== params[0])) {
-      const pj = ui.lista.find(p => p.id === params[0]);
-      if (pj) ui.atual = { id: pj.id, nome: pj.nome, cliente: pj.cliente, contas: pj.contas || [], params: { ...novo().params, ...(pj.params || {}) } };
+    const ainda = P3.vez();
+    const lista = await api("projecoes");
+    if (!ainda()) return;
+    ui.lista = lista;
+    if (params && params[0] && ui.atual.id !== params[0]) {
+      const pj = lista.find(p => p.id === params[0]);
+      if (!pj) toast("Esta projeção não existe mais.", "bad");
+      ui.atual = pj ? { id: pj.id, nome: pj.nome, cliente: pj.cliente, contas: pj.contas || [], params: { ...novo().params, ...PJ.lerCampos(pj.params) } } : novo();
+      ui.sujo = false;
     }
+    P3.guardar(() => ui.sujo);
     const fioB = ui.fioB = PJ.fioBDaBase(P3.db().faturas);
     main.innerHTML = `
       <div class="head"><div><p class="kicker">Cliente novo</p><h1>Projeção de economia</h1>
@@ -24,13 +33,24 @@
         <div class="actions"><button class="btn" id="pjNova">+ Nova projeção</button></div></div>
       <div class="split wide-right">
         <div class="stack">
-          <div class="card"><h2>Projeções salvas</h2><p class="sub">${ui.lista.length} projeção(ões)</p>
-            ${ui.lista.map(p => `<a href="#/projecao/${encodeURIComponent(p.id)}" class="btn ${ui.atual.id === p.id ? "primary" : "ghost"}" style="width:100%;justify-content:space-between;margin-bottom:4px"><span>${esc(p.nome)}</span><small>${resumoTxt(p.resumo)}</small></a>`).join("") || `<p class="muted" style="margin:0">Nenhuma ainda.</p>`}</div>
+          <div class="card" id="pjLista"></div>
         </div>
         <div class="stack" id="pjEditor"></div>
       </div>`;
-    $("#pjNova").onclick = () => { ui.atual = novo(); location.hash = "#/projecao"; render(main); };
+    $("#pjNova").onclick = async () => {
+      if (ui.sujo && !await confirmar("Começar outra projeção?", "O que você mudou nesta projeção ainda não foi salvo.", "Começar sem salvar")) return;
+      recomecar();
+    };
+    desenharLista();
     editor($("#pjEditor"), fioB);
+  }
+  const recomecar = () => { ui.atual = novo(); ui.sujo = false; P3.go("#/projecao"); };
+  // Leitura de PDF e gravação demoram: só redesenha se a pessoa ainda estiver aqui.
+  const redesenhar = () => P3.state.route === "projecao" ? render($("#main")) : null;
+  function desenharLista() {
+    const el = $("#pjLista"); if (!el) return;
+    el.innerHTML = `<h2>Projeções salvas</h2><p class="sub">${ui.lista.length} projeção(ões)</p>
+            ${ui.lista.map(p => `<a href="#/projecao/${encodeURIComponent(p.id)}" class="btn ${ui.atual.id === p.id ? "primary" : "ghost"}" style="width:100%;justify-content:space-between;margin-bottom:4px"><span>${esc(p.nome)}</span><small>${resumoTxt(p.resumo)}</small></a>`).join("") || `<p class="muted" style="margin:0">Nenhuma ainda.</p>`}`;
   }
 
   function editor(el, fioB) {
@@ -56,25 +76,25 @@
           <label class="f">Nome da projeção<input id="pjNome" value="${esc(a.nome)}"></label>
           <label class="f">Cliente<input id="pjCliente" value="${esc(a.cliente)}"></label>
           <label class="f">Tipo de acordo<select data-p="acordo">${opts([["fixo", "Valor fixo por mês"], ["kwh", "R$ por kWh compensado"], ["desconto", "Desconto sobre o crédito"]], p.acordo)}</select></label>
-          ${p.acordo === "fixo" ? `<label class="f">Arrendamento (R$/mês)<input data-p="valorFixo" inputmode="decimal" value="${esc(p.valorFixo)}" placeholder="6000"></label>` : ""}
-          ${p.acordo === "kwh" ? `<label class="f">Valor por kWh (R$)<input data-p="valorKwh" inputmode="decimal" value="${esc(p.valorKwh)}" placeholder="0,55"></label>` : ""}
-          ${p.acordo === "desconto" ? `<label class="f">Desconto ao cliente (%)<input data-p="desconto" inputmode="decimal" value="${esc(p.desconto)}"><small>cliente paga o restante do valor do crédito</small></label>` : ""}
-          <label class="f">Cobertura da usina (%)<input data-p="cobertura" inputmode="decimal" value="${esc(p.cobertura)}"><small>parte do consumo compensável atendida</small></label>
+          ${p.acordo === "fixo" ? `<label class="f">Arrendamento (R$/mês)<input data-p="valorFixo" inputmode="decimal" value="${esc(P3.num.campo(p.valorFixo))}" placeholder="6000"></label>` : ""}
+          ${p.acordo === "kwh" ? `<label class="f">Valor por kWh (R$)<input data-p="valorKwh" inputmode="decimal" value="${esc(P3.num.campo(p.valorKwh))}" placeholder="0,55"></label>` : ""}
+          ${p.acordo === "desconto" ? `<label class="f">Desconto ao cliente (%)<input data-p="desconto" inputmode="decimal" value="${esc(P3.num.campo(p.desconto))}"><small>cliente paga o restante do valor do crédito</small></label>` : ""}
+          <label class="f">Cobertura da usina (%)<input data-p="cobertura" inputmode="decimal" value="${esc(P3.num.campo(p.cobertura))}"><small>parte do consumo compensável atendida</small></label>
           <label class="f">Geração da usina<select data-p="geracaoModo">${opts([["", "Sem limite (cobre todo o consumo)"], ["fixa", "Valor fixo por mês"], ["kwp", "Estimar pela potência (kWp)"], ["usina", "Histórico real de uma usina"]], p.geracaoModo || "")}</select><small>a sobra de um mês vira saldo para os seguintes</small></label>
-          ${p.geracaoModo === "fixa" ? `<label class="f">Geração (kWh/mês)<input data-p="geracaoUsina" inputmode="decimal" value="${esc(p.geracaoUsina)}"></label>` : ""}
-          ${p.geracaoModo === "kwp" ? `<label class="f">Potência da usina (kWp)<input data-p="kwp" inputmode="decimal" value="${esc(p.kwp)}"></label>
+          ${p.geracaoModo === "fixa" ? `<label class="f">Geração (kWh/mês)<input data-p="geracaoUsina" inputmode="decimal" value="${esc(P3.num.campo(p.geracaoUsina))}"></label>` : ""}
+          ${p.geracaoModo === "kwp" ? `<label class="f">Potência da usina (kWp)<input data-p="kwp" inputmode="decimal" value="${esc(P3.num.campo(p.kwp))}"></label>
           <label class="f">Local da usina<span class="inline" style="flex-wrap:nowrap"><input id="pjLocal" value="${esc((p.local && p.local.nome) || "")}" placeholder="Cidade, UF" style="flex:1"><button class="btn sm" id="pjBuscaLocal" type="button">Calcular</button></span>
             <small>${p.local && p.local.meses ? `${esc(fmt.num(p.local.anual))} kWh/kWp/ano · ${esc(p.local.fonte)}${p.local.inclinacao ? ` · ${p.local.inclinacao}°` : ""}` : "informe a cidade para calcular mês a mês (sem local: média do PR, ~1.400 kWh/kWp/ano)"}</small></label>
-          <label class="f">Perdas do sistema (%)<input data-p="perdas" inputmode="decimal" value="${esc(p.perdas ?? 14)}"><small>cabos, inversor, sujeira, temperatura · padrão 14%</small></label>` : ""}
+          <label class="f">Perdas do sistema (%)<input data-p="perdas" inputmode="decimal" value="${esc(P3.num.campo(p.perdas ?? 14))}"><small>cabos, inversor, sujeira, temperatura · padrão 14%</small></label>` : ""}
           ${p.geracaoModo === "usina" ? `<label class="f">Usina<select data-p="usinaRef">${opts(P3.db().usinas.map(u => [u.id, u.nome]), p.usinaRef, "Escolha…")}</select><small>${(() => { const u = P3.db().by.usinas.get(p.usinaRef); const h = u && PJ.historicoUsina(P3.db().scee, u); return u ? (h ? `${h.conhecidos} mês(es) do demonstrativo · média ${fmt.kwh(h.media)}` : "sem demonstrativo dessa usina na base") : "geração real tirada dos demonstrativos"; })()}</small></label>` : ""}
-          ${p.geracaoModo ? `<label class="f">Ajuste da geração (%)<input data-p="ajusteGeracao" inputmode="decimal" value="${esc(p.ajusteGeracao ?? -10)}"><small>margem de segurança: −10% = gerar 10% menos que o estimado</small></label>` : ""}
+          ${p.geracaoModo ? `<label class="f">Ajuste da geração (%)<input data-p="ajusteGeracao" inputmode="decimal" value="${esc(P3.num.campo(p.ajusteGeracao ?? -10))}"><small>margem de segurança: −10% = gerar 10% menos que o estimado</small></label>` : ""}
           ${p.geracaoModo ? `<label class="f">Saldo de créditos no 1º mês<select data-p="saldoModo">${opts([["nova", "Usina nova (saldo zero)"], ["regime", "Usina já operando (2º ano em diante)"], ["manual", "Informar o saldo"]], p.saldoModo || "nova")}</select><small>no 1º ano o saldo começa em zero; ele acumula nos meses de sobra</small></label>
-          ${p.saldoModo === "manual" ? `<label class="f">Saldo inicial (kWh)<input data-p="saldoInicial" inputmode="decimal" value="${esc(p.saldoInicial ?? "")}"></label>` : ""}` : ""}
+          ${p.saldoModo === "manual" ? `<label class="f">Saldo inicial (kWh)<input data-p="saldoInicial" inputmode="decimal" value="${esc(P3.num.campo(p.saldoInicial ?? ""))}"></label>` : ""}` : ""}
           <label class="f">Início da operação<input type="month" data-p="inicio" value="${esc(p.inicio || "")}"><small>vazio = mês seguinte à fatura (${esc(fmt.mes(M.addMonths(a.contas[0].campos.referencia, 1)))})</small></label>
-          <label class="f">Correção da tarifa (% ao ano)<input data-p="reajusteTarifa" inputmode="decimal" value="${esc(p.reajusteTarifa ?? "")}" placeholder="0"><small>reajuste anual do kWh da Copel, aplicado do 2º ano em diante</small></label>
+          <label class="f">Correção da tarifa (% ao ano)<input data-p="reajusteTarifa" inputmode="decimal" value="${esc(P3.num.campo(p.reajusteTarifa ?? ""))}" placeholder="0"><small>reajuste anual do kWh da Copel, aplicado do 2º ano em diante</small></label>
           <label class="f">Regra do Fio B<select data-p="ano">${opts([["", "Pelo ano de cada mês (60% → 75% → 90%)"], ["2026", "Fixar 2026 · 60%"], ["2027", "Fixar 2027 · 75%"], ["2028", "Fixar 2028 · 90%"]], p.ano)}</select></label>
           <label class="f">Bandeira<select data-p="bandeira">${opts([["fatura", "A da fatura"], ["verde", "Verde (sem bandeira)"]], ["fatura", "verde"].includes(p.bandeira) ? p.bandeira : "fatura")}</select></label>
-          <label class="f">Fio B sem tributos (R$/kWh)<input data-p="fioBBase" inputmode="decimal" value="${esc(p.fioBBase)}" placeholder="${esc(n6(fioB.valor))}"><small>${esc(fioB.fonte)}</small></label>
+          <label class="f">Fio B sem tributos (R$/kWh)<input data-p="fioBBase" inputmode="decimal" value="${esc(P3.num.campo(p.fioBBase))}" placeholder="${esc(n6(fioB.valor))}"><small>${esc(fioB.fonte)}</small></label>
           ${temCreditos ? `<label class="f">Créditos que a UC já recebe (${fmt.kwh(a.contas.reduce((s, c) => s + (Number(c.campos.compensadoKwh) || 0), 0))}/mês)<select data-p="manterCreditosAtuais">${opts([["sim", "Manter na conta (a usina cobre o restante)"], ["nao", "Tirar da projeção (mostrar só a usina P3)"]], p.manterCreditosAtuais === false ? "nao" : "sim")}</select><small>${a.contas.some(c => c.campos.creditoProprio) ? "hoje vêm de geração própria (GD I)" : "hoje vêm de outra usina"}</small></label>` : ""}
         </div>
         <hr class="sep"><b style="font-size:13px">Custos da UC geradora</b><p class="muted" style="font-size:12.5px;margin:2px 0 8px">Pelas regras da ANEEL a geradora continua pagando o custo de disponibilidade (mínimo da ligação) e a iluminação pública.</p>
@@ -82,8 +102,8 @@
           <label class="f">Incluir na projeção<select data-p="cuIncluir">${opts([["sim", "Sim"], ["nao", "Não"]], p.cuIncluir || "sim")}</select></label>
           ${(p.cuIncluir || "sim") === "sim" ? `
           <label class="f">Ligação da usina<select data-p="cuFase">${opts([["trifasico", "Trifásica · 100 kWh"], ["bifasico", "Bifásica · 50 kWh"], ["monofasico", "Monofásica · 30 kWh"]], p.cuFase || "trifasico")}</select><small>mínimo cobrado na tarifa com bandeira</small></label>
-          <label class="f">Iluminação pública da UC geradora (R$/mês)<input data-p="cuIP" inputmode="decimal" value="${esc(p.cuIP ?? "")}" placeholder="0,00"><small>só a da usina; a do cliente vem da fatura dele</small></label>
-          <label class="f">Outros custos (R$/mês)<input data-p="cuOutros" inputmode="decimal" value="${esc(p.cuOutros ?? "")}" placeholder="0,00"></label>
+          <label class="f">Iluminação pública da UC geradora (R$/mês)<input data-p="cuIP" inputmode="decimal" value="${esc(P3.num.campo(p.cuIP ?? ""))}" placeholder="0,00"><small>só a da usina; a do cliente vem da fatura dele</small></label>
+          <label class="f">Outros custos (R$/mês)<input data-p="cuOutros" inputmode="decimal" value="${esc(P3.num.campo(p.cuOutros ?? ""))}" placeholder="0,00"></label>
           <label class="f">Quem paga<select data-p="cuQuem">${opts(p.imAtivo === "sim" ? [["cliente", "Cliente (entra no custo dele)"], ["p3", "P3"], ["dono", "Dono da usina"]] : [["cliente", "Cliente (entra no custo dele)"], ["p3", "P3 / dono (fora da conta do cliente)"]], p.imAtivo !== "sim" && p.cuQuem === "dono" ? "p3" : (p.cuQuem || "cliente"))}</select></label>` : ""}
         </div>
         <hr class="sep"><b style="font-size:13px">Usina arrendada de terceiro</b><p class="muted" style="font-size:12.5px;margin:2px 0 8px">Quando a P3 arrenda a usina de um dono e repassa ao cliente pelo acordo acima: mostra a economia do cliente, o resultado do dono e o lucro da P3.</p>
@@ -92,8 +112,8 @@
           ${p.imAtivo === "sim" ? `
           <label class="f">Dono / usina<input data-p="imDono" value="${esc(p.imDono || "")}" placeholder="Nome do dono ou da usina"></label>
           <label class="f">Pagamento ao dono<select data-p="imModo">${opts([["kwh", "R$ por kWh compensado"], ["fixo", "Valor fixo por mês"]], p.imModo || "kwh")}</select></label>
-          ${(p.imModo || "kwh") === "kwh" ? `<label class="f">Valor ao dono (R$/kWh)<input data-p="imKwh" inputmode="decimal" value="${esc(p.imKwh ?? "")}" placeholder="0,40"></label>` : `<label class="f">Valor ao dono (R$/mês)<input data-p="imFixo" inputmode="decimal" value="${esc(p.imFixo ?? "")}"></label>`}
-          <label class="f">Imposto da P3 (%)<input data-p="imImposto" inputmode="decimal" value="${esc(p.imImposto ?? "")}" placeholder="0"><small>sobre o arrendamento que o cliente paga à P3</small></label>
+          ${(p.imModo || "kwh") === "kwh" ? `<label class="f">Valor ao dono (R$/kWh)<input data-p="imKwh" inputmode="decimal" value="${esc(P3.num.campo(p.imKwh ?? ""))}" placeholder="0,40"></label>` : `<label class="f">Valor ao dono (R$/mês)<input data-p="imFixo" inputmode="decimal" value="${esc(P3.num.campo(p.imFixo ?? ""))}"></label>`}
+          <label class="f">Imposto da P3 (%)<input data-p="imImposto" inputmode="decimal" value="${esc(P3.num.campo(p.imImposto ?? ""))}" placeholder="0"><small>sobre o arrendamento que o cliente paga à P3</small></label>
           <label class="f">Salvar e gerar PDF com<select data-p="visao">${opts([["todos", "Tudo (cliente, dono e P3) · interno"], ["cliente", "Só o resultado do cliente"], ["dono", "Só o resultado do dono"]], p.visao || "todos")}</select><small>a projeção salva e o PDF mostram só essa parte</small></label>` : ""}
         </div>
         <div class="inline" style="margin-top:14px"><button class="btn primary" id="pjSalvar">${a.id ? "Salvar alterações" : "Salvar projeção"}</button><button class="btn" id="pjPdf" ${a.id ? "" : "disabled title='Salve antes'"}>Gerar PDF</button>${a.id ? `<button class="btn ghost danger" id="pjExcluir">Excluir</button>` : ""}<span id="pjPdfLink"></span></div>
@@ -105,17 +125,19 @@
     ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
     ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
     drop.addEventListener("drop", e => ler([...e.dataTransfer.files]));
-    $$("[data-rm]", el).forEach(b => b.onclick = () => { a.contas.splice(Number(b.dataset.rm), 1); editor(el, fioB); });
+    $$("[data-rm]", el).forEach(b => b.onclick = () => { a.contas.splice(Number(b.dataset.rm), 1); ui.sujo = true; editor(el, fioB); });
     if (!a.contas.length) return;
-    $("#pjNome").oninput = e => { a.nome = e.target.value; };
-    $("#pjCliente").oninput = e => { a.cliente = e.target.value; };
+    $("#pjNome").oninput = e => { a.nome = e.target.value; ui.sujo = true; };
+    $("#pjCliente").oninput = e => { a.cliente = e.target.value; ui.sujo = true; };
     $$("[data-p]", el).forEach(i => {
       const ev = i.tagName === "SELECT" || i.type === "checkbox" ? "change" : "input";
       i.addEventListener(ev, () => {
-        p[i.dataset.p] = i.dataset.p === "manterCreditosAtuais" ? i.value !== "nao" : i.type === "checkbox" ? i.checked : i.value;
+        p[i.dataset.p] = i.dataset.p === "manterCreditosAtuais" ? i.value !== "nao" : i.type === "checkbox" ? i.checked : PJ.lerCampo(i.dataset.p, i.value);
+        ui.sujo = true;
         if (["acordo", "geracaoModo", "usinaRef", "saldoModo", "cuIncluir", "imAtivo", "imModo", "visao"].includes(i.dataset.p)) return editor(el, fioB);
         resultado($("#pjRes"), fioB);
       });
+      if (PJ.CAMPOS[i.dataset.p]) i.addEventListener("change", () => { if (typeof p[i.dataset.p] === "string" && p[i.dataset.p]) toast(`“${i.value}” não é um número: a conta ignora este campo.`, "bad"); });
     });
     if ($("#pjBuscaLocal")) $("#pjBuscaLocal").onclick = async () => {
       const b = $("#pjBuscaLocal"), local = $("#pjLocal").value.trim();
@@ -124,15 +146,16 @@
       try {
         const r = await api(`geracao-local?local=${encodeURIComponent(local)}&perdas=${encodeURIComponent(num(p.perdas) || 14)}`);
         p.local = { nome: local, achado: r.local, lat: r.lat, lon: r.lon, meses: r.meses, anual: r.anual, inclinacao: r.inclinacao, fonte: r.fonte, perdas: r.perdas };
+        ui.sujo = true;
         toast(`${r.local}: ${fmt.num(r.anual)} kWh/kWp/ano.`, "ok");
       } catch (e) { toast(e.message, "bad"); }
-      editor(el, fioB);
+      if (el.isConnected) editor(el, fioB);
     };
-    $("#pjSalvar").onclick = salvar;
+    $("#pjSalvar").onclick = async e => { e.target.disabled = true; try { await salvar(); } finally { e.target.disabled = false; } };
     $("#pjPdf").onclick = gerarPdf;
     if ($("#pjExcluir")) $("#pjExcluir").onclick = async () => {
       if (!await confirmar("Excluir projeção", `Excluir <b>${esc(a.nome)}</b>? Fica registrada na auditoria.`, "Excluir")) return;
-      await P3.del("projecoes", a.id); ui.atual = novo(); location.hash = "#/projecao"; render($("#main"));
+      try { await P3.del("projecoes", a.id); toast("Projeção excluída.", "ok"); recomecar(); } catch (e) { toast(e.message, "bad"); }
     };
     resultado($("#pjRes"), fioB);
   }
@@ -141,7 +164,7 @@
     const p = ui.atual.params;
     return {
       acordo: p.acordo, valorFixo: num(p.valorFixo) || 0, valorKwh: num(p.valorKwh) || 0, desconto: num(p.desconto) || 0,
-      cobertura: num(p.cobertura) === "" ? 100 : num(p.cobertura), ano: num(p.ano) || "", inicio: p.inicio || "",
+      cobertura: num(p.cobertura) === "" ? 100 : num(p.cobertura), ano: Number(p.ano) || "", inicio: p.inicio || "",
       ajusteGeracao: num(p.ajusteGeracao) === "" ? -10 : num(p.ajusteGeracao), reajusteTarifa: num(p.reajusteTarifa) || 0,
       custosUsina: { incluir: (p.cuIncluir || "sim") === "sim", fase: p.cuFase || "trifasico", iluminacao: num(p.cuIP) || 0, outros: num(p.cuOutros) || 0, quemPaga: p.imAtivo !== "sim" && p.cuQuem === "dono" ? "p3" : (p.cuQuem || "cliente") },
       intermediacao: { ativo: p.imAtivo === "sim", dono: p.imDono || "", modo: p.imModo || "kwh", valorKwh: num(p.imKwh) || 0, valorFixo: num(p.imFixo) || 0, impostoPct: num(p.imImposto) || 0 },
@@ -158,6 +181,7 @@
   function resultado(el, fioB) {
     let r, anos;
     const pc = paramsCalc(fioB);
+    ui.ultimo = null; // se a conta falhar, não salva o resultado da projeção anterior
     try { r = PJ.projetar(ui.atual.contas, pc); anos = PJ.porAnos(ui.atual.contas, pc, 5); }
     catch (e) { el.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
     ui.ultimo = r;
@@ -185,7 +209,7 @@
         <div class="card"><h2>Quanto cobrar de arrendamento</h2><p class="sub">Valor fixo mensal para o cliente ter cada nível de economia no ano</p>
           <div style="overflow-x:auto"><table><thead><tr><th>Economia</th><th class="n">Arrend./mês</th><th class="n">Por ano</th></tr></thead>
           <tbody>${r.faixas.map(f => `<tr><td>${f.economiaPct ? fmt.pct(f.economiaPct) : "0% (empate)"}</td><td class="n"><b>${fmt.brl(f.arrendamentoFixo)}</b></td><td class="n">${fmt.brl(f.arrendamentoFixo * 12)}</td></tr>`).join("")}</tbody></table></div>
-          <p class="muted" style="font-size:12px;margin:6px 0 0">Equivale a ${fmt.brl(A.valorCredito / Math.max(1, A.compensado))} por kWh compensado no empate.</p></div>
+          <p class="muted" style="font-size:12px;margin:6px 0 0">No empate, equivale a ${porKwh(r.empateKwh, 4)} por kWh compensado${A.custosUsinaCliente ? ", já descontados os custos da UC geradora que o cliente paga" : ""}.</p></div>
       </div>
       <div class="section"><div class="table-wrap"><table><thead><tr><th>Mês</th><th class="n">Consumo</th>${A.geracao != null ? `<th class="n">Geração</th>` : ""}<th class="n">Compensado</th>${A.geracao != null ? `<th class="n">Saldo acumulado</th>` : ""}<th class="n">Conta hoje</th><th class="n">Copel com usina</th><th class="n">Arrendamento</th><th class="n">Total</th><th class="n">Economia</th></tr></thead>
         <tbody>${r.meses.map(m => `<tr><td><b>${esc(fmt.mes(m.mes))}</b></td><td class="n">${fmt.kwh(m.consumo)}</td>${A.geracao != null ? `<td class="n">${fmt.kwh(m.geracao)}</td>` : ""}<td class="n">${fmt.kwh(m.compensado)}${m.faltou ? `<small class="neg">faltou ${fmt.kwh(m.faltou)}</small>` : ""}</td>${A.geracao != null ? `<td class="n">${fmt.kwh(m.saldo)}</td>` : ""}<td class="n">${fmt.brl(m.hoje)}</td><td class="n">${fmt.brl(m.comUsina)}</td><td class="n">${fmt.brl(m.arrendamento)}</td><td class="n">${fmt.brl(m.total)}</td><td class="n ${m.economia >= 0 ? "pos" : "neg"}"><b>${fmt.brl(m.economia)}</b><small>${fmt.pct(m.hoje ? m.economia / m.hoje : 0)}</small></td></tr>`).join("")}</tbody>
@@ -211,7 +235,7 @@
   function operacao(r, anos, pc) {
     const A = r.anual, nM = r.meses.length, so = pc.visao === "dono", im = pc.intermediacao;
     const quem = { cliente: "cliente", p3: "P3", dono: "dono" }[A.quemPagaCustos];
-    const valorDono = im.modo === "fixo" ? `${fmt.brl(im.valorFixo)}/mês` : `R$ ${fmt.num(im.valorKwh, 2)}/kWh compensado`;
+    const valorDono = im.modo === "fixo" ? `${fmt.brl(im.valorFixo)}/mês` : `${porKwh(im.valorKwh)}/kWh compensado`;
     const kpis = so
       ? kpi("Dono recebe · 12 meses", fmt.brl(A.donoRecebe), `${valorDono} · ${fmt.kwh(A.compensado)}`, "lead")
         + kpi("Líquido do dono por mês", fmt.brl(A.donoLiquido / nM), A.donoCustos ? `já sem ${fmt.brl(A.donoCustos / nM)}/mês da UC geradora` : "média do 1º ano")
@@ -265,7 +289,7 @@
   async function ler(files) {
     files = files.filter(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name));
     if (!files.length) return toast("Nenhum PDF nesses arquivos.", "bad");
-    ui.lendo = files.length; render($("#main"));
+    ui.lendo = files.length; const a = ui.atual; await redesenhar();
     for (const f of files) {
       try {
         const r = await api("ler-pdf", { method: "POST", body: f, raw: true, headers: { "X-Nome": encodeURIComponent(f.name), "X-So-Ler": "1" } });
@@ -273,37 +297,46 @@
         else if (r.tipo !== "fatura") toast(`${f.name}: é um demonstrativo, não uma fatura.`, "bad");
         else {
           const c = r.campos;
-          ui.atual.contas = ui.atual.contas.filter(x => (x.campos.uc || x.campos.ucConces) !== (c.uc || c.ucConces));
-          ui.atual.contas.push({ campos: c, apelido: c.endereco || "" });
-          if (!ui.atual.cliente) ui.atual.cliente = c.titular || "";
-          if (!ui.atual.nome) ui.atual.nome = `${(c.titular || "Cliente").split(" ").slice(0, 3).join(" ")} · ${fmt.mes(c.referencia)}`;
+          // "a": a projeção que estava aberta quando o arquivo foi solto, mesmo que a pessoa abra outra durante a leitura.
+          a.contas = a.contas.filter(x => (x.campos.uc || x.campos.ucConces) !== (c.uc || c.ucConces));
+          a.contas.push({ campos: c, apelido: c.endereco || "" });
+          if (ui.atual === a) ui.sujo = true;
+          if (!a.cliente) a.cliente = c.titular || "";
+          if (!a.nome) a.nome = `${(c.titular || "Cliente").split(" ").slice(0, 3).join(" ")} · ${fmt.mes(c.referencia)}`;
         }
       } catch (e) { toast(`${f.name}: ${e.message}`, "bad"); }
       ui.lendo--;
     }
-    render($("#main"));
+    redesenhar();
   }
 
+  // Grava e atualiza a lista ao lado. Devolve false quando não gravou (o PDF para aí, em vez de sair com os números antigos).
   async function salvar() {
     const a = ui.atual;
-    if (!a.nome.trim()) return toast("Dê um nome para a projeção.", "bad");
+    if (!String(a.nome || "").trim()) { toast("Dê um nome para a projeção.", "bad"); return false; }
     const r = ui.ultimo;
     // Grava os parâmetros já normalizados (números), para o PDF calcular igual à tela.
-    const dados = { nome: a.nome, cliente: a.cliente, params: { ...a.params, ...paramsCalc(ui.fioB || PJ.FIOB_PADRAO) }, contas: a.contas, resumo: r ? { economia: r.anual.economia, economiaPct: r.anual.economiaPct, arrendamento: r.anual.arrendamento, hoje: r.anual.hoje,
+    const dados = { nome: a.nome, cliente: a.cliente, params: { ...PJ.lerCampos(a.params), ...paramsCalc(ui.fioB || PJ.FIOB_PADRAO) }, contas: a.contas, resumo: r ? { economia: r.anual.economia, economiaPct: r.anual.economiaPct, arrendamento: r.anual.arrendamento, hoje: r.anual.hoje,
       visao: paramsCalc(ui.fioB || PJ.FIOB_PADRAO).visao, donoLiquido: r.anual.donoLiquido ?? null, p3Lucro: r.anual.p3Lucro ?? null } : {} };
     try {
       const s = await P3.save("projecoes", dados, a.id);
       a.id = s.id; toast("Projeção salva.", "ok");
-      location.hash = `#/projecao/${encodeURIComponent(s.id)}`;
-    } catch (e) { toast(e.message, "bad"); }
+      if (ui.atual !== a) return true;
+      ui.sujo = false;
+      if (P3.state.route !== "projecao") return true;
+      const i = ui.lista.findIndex(p => p.id === s.id), h = `#/projecao/${encodeURIComponent(s.id)}`;
+      if (i < 0) ui.lista.push(s); else ui.lista[i] = s;
+      if (location.hash === h) desenharLista(); else P3.go(h);
+      return true;
+    } catch (e) { toast(e.message, "bad"); return false; }
   }
 
   async function gerarPdf() {
     const b = $("#pjPdf"); b.disabled = true; b.textContent = "Gerando…";
     try {
-      await salvar();
+      if (!await salvar()) return;
       const r = await api("relatorio/pdf", { method: "POST", body: { tipo: "projecao", id: ui.atual.id } });
-      $("#pjPdfLink").innerHTML = `<a href="/api/relatorio/arquivo?caminho=${encodeURIComponent(r.caminho)}" target="_blank" rel="noopener">${esc(r.nome)}</a>`;
+      if ($("#pjPdfLink")) $("#pjPdfLink").innerHTML = `<a href="/api/relatorio/arquivo?caminho=${encodeURIComponent(r.caminho)}" target="_blank" rel="noopener">${esc(r.nome)}</a>`;
       window.P3_IMPRIMIR(r.caminho);
     } catch (e) { toast(e.message, "bad"); } finally { b.disabled = false; b.textContent = "Gerar PDF"; }
   }

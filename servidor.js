@@ -39,7 +39,7 @@
     // Falha de rede não é falta de acesso: fica na tela, e a carga da base mostra o erro com "tentar de novo".
     if (r.error) { console.error("Perfil:", r.error.message); return; }
     const p = (r.data && r.data[0]) || null;
-    if (p) base.definirUsuario(p.nome || p.email);
+    if (p) { base.definirUsuario(p.nome || p.email); window.P3_USUARIO = p.nome || p.email; }
     if (!p) location.replace("login.html"); else if (p.papel !== "admin") location.replace("portal.html");
   });
 
@@ -137,7 +137,6 @@
       copiaAutomatica().catch(e => console.error("Cópia automática falhou:", e.message));
       return { ...estado, hoje: hoje() };
     }
-    if (m === "GET" && p[0] === "info") return { pastas: { dados: "nuvem (Supabase)", backups: "nuvem (Supabase)" }, navegadorPdf: "navegador" };
     if (m === "GET" && p[0] === "conferencia") return C.conferir(await base.snapshot(), hoje());
     if (m === "GET" && p[0] === "auditoria") return base.auditoria(q.limit);
     // Tarifas homologadas da ANEEL (TE, TUSD, Fio B) por distribuidora e subgrupo; sem "agente", a lista de distribuidoras.
@@ -186,7 +185,7 @@
         const dados = JSON.parse(await r.data.text());
         const antes = await fazerCopia("antes-de-restaurar");
         await base.restaurar(dados);
-        await base.audit("restaurar", null, null, `Base restaurada do backup ${corpo.nome}. A base anterior foi guardada em ${antes}.`);
+        await base.audit("restaurar", null, null, `Base restaurada do backup ${corpo.nome}. A base anterior foi guardada em ${antes}.`).catch(e => console.error("Auditoria:", e.message)); // a base já voltou: não pode parecer que falhou
         return { ok: true, anterior: antes };
       }
     }
@@ -275,7 +274,6 @@
       }
       if (m === "DELETE") { await sb.from("google_ponte").delete().eq("id", "principal"); window.P3_PONTE_MUDOU(); await base.audit("excluir", "google_ponte", "principal", "Google desconectado"); return { conectado: false }; }
     }
-    if (m === "POST" && p[0] === "abrir-pasta") throw new Error("Na versão online não há pasta para abrir: os PDFs e os backups ficam guardados na nuvem.");
     if (CRUD.has(p[0])) {
       const t = p[0], id = p[1];
       if (m === "GET" && !id) return base.all(t);

@@ -3,23 +3,22 @@
 // Tempo sempre em Brasília. Só uma agenda viva por vez: render() para a anterior, parar() desliga tudo.
 (function () {
   "use strict";
-  const { api, esc, fmt, toast, modal, confirmar } = window.P3;
+  const { api, esc, fmt, toast, modal, confirmar, hoje } = window.P3;
   const A = () => window.P3_AGENDA_DADOS, T = () => window.P3_AGENDA_TELAS;
   const MIN = 60000;
   const TABELAS = { agenda_eventos: "eventos", tarefas: "tarefas", p3_contas: "contas", custos: "custos", obras: "obras", laudos: "laudos", cerebro_fichas: "fichas" };
-  const ROTAS = { eventos: "agenda_eventos", tarefas: "tarefas", contas: "p3_contas", custos: "custos", obras: "obras", laudos: "laudos", fichas: "cerebro/fichas", usinas: "usinas" };
-  const FALHA = { eventos: "Compromissos do WhatsApp", tarefas: "Tarefas", contas: "Financeiro P3", custos: "Custos", obras: "Obras", laudos: "Laudos", fichas: "Fichas", usinas: "Usinas", google: "Google Agenda", fechamento: "Fechamento" };
+  const ROTAS = { eventos: "agenda_eventos", tarefas: "tarefas", contas: "p3_contas", custos: "custos", obras: "obras", laudos: "laudos", fichas: "cerebro/fichas", concluidas: "cerebro/concluidas", usinas: "usinas" };
+  const FALHA = { eventos: "Compromissos do WhatsApp", tarefas: "Tarefas", contas: "Financeiro P3", custos: "Custos", obras: "Obras", laudos: "Laudos", fichas: "Fichas", concluidas: "Fichas concluídas", usinas: "Usinas", google: "Google Agenda", fechamento: "Fechamento" };
   const FECH_TABELAS = ["nf_regras", "notas_fiscais", "envios", "fechamento_marcas", "creditos_lotes", "creditos_mov"];
 
   // Visão, filtro e dia ficam em memória enquanto a tela está aberta.
-  const ui = { visao: "hoje", quem: "todos", dia: null };
-  const somaDias = (dia, n) => { const d = new Date(dia + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const ui = { visao: "hoje", quem: "todos", dia: null, tudo: false };
+  const somaDias = (dia, n) => A().somaDias(dia, n);
   const somaMeses = (dia, n) => { const d = new Date(dia.slice(0, 7) + "-01T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
-  const hoje = () => A().hojeBrasilia(Date.now());
   let hojeVisto = null;
 
   // Estado de uma sessão viva. "vez" muda a cada render/parar: o que chega de uma sessão velha é ignorado.
-  let vez = 0, el = null, opcoes = {}, fontes = {}, itens = [], googleRaw = new Map(), grupos = new Map(), falhas = new Set(), googleProblemas = [];
+  let vez = 0, el = null, fontes = {}, itens = [], googleRaw = new Map(), grupos = new Map(), falhas = new Set(), googleProblemas = [];
   let aoVivo = "caido", desassinar = null, canal = 0, relogios = [], redesenho = null;
   // "pronta": a primeira carga da sessão chegou (antes disso nada é desenhado por cima do "Abrindo a agenda…").
   // "carga": a carga em andamento ({ v, deNovo, fila }); o que o Realtime manda no meio vai para a fila.
@@ -38,15 +37,13 @@
   // ----- carregar -----
   const tentar = async (nome, f) => { try { const r = await f(); falhas.delete(nome); return r; } catch (e) { console.error(e); falhas.add(nome); return null; } };
 
-  async function lerGoogle() {
-    const h = hoje();
+  // O leitor do Google é o mesmo da tela Tarefas (views-tarefas.js), só com as agendas de trabalho.
+  async function lerGoogle(forcar) {
     // Um .ics ruim também cai aqui dentro: vira o aviso do Google e fica o que já estava na tela.
     const oc = await tentar("google", async () => {
-      const r = await api("agenda-google?trabalho=1");
-      const agendas = ((r && r.agendas) || []).filter(a => a.trabalho !== false); // o servidor já filtra; aqui é só garantia
-      const lista = window.P3_ICAL.expandir(agendas, somaDias(h, -60), somaDias(h, 180));
-      googleProblemas = agendas.filter(a => a.erro).map(a => a.nome || "agenda");
-      return lista;
+      const g = await window.P3_TAREFAS.google({ trabalho: true, forcar });
+      googleProblemas = g.agendas.filter(x => x.erro).map(x => x.nome || "agenda");
+      return g.ocorrencias;
     });
     if (!oc) return fontes.google || [];
     googleRaw = new Map();
@@ -64,7 +61,8 @@
       const h = hoje(), atual = h.slice(0, 7), anterior = somaMeses(h, -1).slice(0, 7);
       const extra = { regras, notas, envios, marcas, creditos: { lotes, movs }, hoje: h };
       const cards = [];
-      for (const comp of [anterior, atual]) cards.push(...FC.montarCards(window.P3.db(), comp, extra));
+      // O mês vai junto em cada cartão: é ele que leva ao lugar certo no Fechamento.
+      for (const comp of [anterior, atual]) cards.push(...FC.montarCards(window.P3.db(), comp, extra).map(c => ({ ...c, comp })));
       return cards;
     });
     return r || fontes.fechamento || [];
@@ -91,11 +89,11 @@
     const listas = tudo ? Object.keys(ROTAS) : Object.values(TABELAS);
     const [lidas, google, fechamento] = await Promise.all([
       Promise.all(listas.map(k => tentar(k, () => api(ROTAS[k])))),
-      tudo ? lerGoogle() : null, tudo ? lerFechamento() : null,
+      tudo ? lerGoogle(false) : null, tudo ? lerFechamento() : null,
       !tudo || grupos.size ? null : api("cerebro/grupos").then(gs => { grupos = new Map((gs || []).map(g => [g.jid, g.nome])); }).catch(() => {})
     ]);
     if (v !== vez) return false;
-    listas.forEach((k, i) => { fontes[k] = lidas[i] || fontes[k] || []; });
+    listas.forEach((k, i) => { fontes[k] = lidas[i] || fontes[k] || (k === "concluidas" ? {} : []); });
     if (tudo) Object.assign(fontes, { google, fechamento });
     for (const [k, ev] of c.fila) fontes[k] = aplicar(fontes[k], ev); // o que mudou enquanto as listas vinham
     c.fila = [];
@@ -104,19 +102,32 @@
   }
 
   function montar() {
-    const { tarefas, eventos, contas, custos, obras, laudos, fichas, google, fechamento, usinas } = fontes;
-    itens = A().montar({ tarefas, eventos, contas, custos, obras, laudos, fichas, google, fechamento, usinas });
+    const { tarefas, eventos, contas, custos, obras, laudos, fichas, google, fechamento, usinas, concluidas } = fontes;
+    itens = A().montar({ tarefas, eventos, contas, custos, obras, laudos, fichas, google, fechamento, usinas, concluidas });
   }
 
   // ----- desenhar -----
+  // O redesenho troca o HTML inteiro: quem está no teclado volta para o mesmo item (que pode aparecer em mais de um lugar).
+  function focoAtual() {
+    const a = document.activeElement; if (!a || !el.contains(a)) return null;
+    const attr = [...a.attributes].find(x => x.name.startsWith("data-ag-")); if (!attr) return null;
+    const iguais = () => [...el.querySelectorAll(`[${attr.name}]`)].filter(x => x.getAttribute(attr.name) === attr.value);
+    const n = iguais().indexOf(a), dono = a.closest("[data-ag-item]"), item = dono && dono.dataset.agItem;
+    return () => {
+      const lst = iguais(), alvo = lst[n] || lst[0] || (item && [...el.querySelectorAll("[data-ag-item]")].find(x => x.dataset.agItem === item));
+      if (alvo) alvo.focus({ preventScroll: true });
+    };
+  }
   function desenhar() {
     if (!el || !pronta) return;
-    const ctx = { visao: ui.visao, dia: ui.dia, agoraMs: Date.now(), quem: ui.quem, esc, aoVivo, novos };
+    const ctx = { visao: ui.visao, dia: ui.dia, agoraMs: Date.now(), quem: ui.quem, esc, aoVivo, novos, tudo: ui.tudo };
     const avisos = [...falhas].map(f => `${FALHA[f] || f} fora do ar agora`), partes = [];
     if (avisos.length) partes.push(`${avisos.join(" · ")}. A agenda abriu sem ${avisos.length > 1 ? "essas partes" : "essa parte"}.`);
     if (googleProblemas.length && !falhas.has("google")) partes.push(`Google Agenda: ${googleProblemas.join(", ")} com problema.`);
     const aviso = partes.length ? `<div class="note warn" style="margin-bottom:10px;font-size:13px">${esc(partes.join(" "))}</div>` : "";
+    const voltarFoco = focoAtual();
     el.innerHTML = aviso + T().topo(ctx) + T()[ui.visao](itens, ctx);
+    if (voltarFoco) voltarFoco();
   }
   const pedirDesenho = v => { clearTimeout(redesenho); redesenho = setTimeout(() => { if (viva(v)) { montar(); desenhar(); } }, 150); };
 
@@ -174,7 +185,7 @@
       if (aoVivo === "caido") assinar(v); // o canal caiu e não voltou sozinho: assina de novo
       desenhar();
     });
-    relogio(v, 5 * MIN, async () => { const g = await lerGoogle(); if (!viva(v)) return; fontes.google = g; montar(); desenhar(); });
+    relogio(v, 5 * MIN, async () => { const g = await lerGoogle(true); if (!viva(v)) return; fontes.google = g; montar(); desenhar(); });
     relogio(v, 10 * MIN, async () => { const f = await lerFechamento(); if (!viva(v)) return; fontes.fechamento = f; montar(); desenhar(); });
   }
 
@@ -195,7 +206,7 @@
   }
   function abrirConversa(id) {
     const e = linhaDe(id);
-    if (e && e.grupo_jid && opcoes.abrirGrupo) opcoes.abrirGrupo(e.grupo_jid);
+    if (e && e.grupo_jid) window.P3.go(window.P3.rota("cerebro", "grupo", e.grupo_jid));
     else toast("Este compromisso não tem grupo ligado.");
   }
 
@@ -234,20 +245,12 @@
 
   // ----- tarefas: concluir, reabrir, editar e criar sem sair da agenda -----
   const tarefaDe = id => (fontes.tarefas || []).find(t => `tarefa:${t.id}` === id);
-  const diaHoje = () => hoje();
   async function concluirTarefa(id, feito) {
     const t = tarefaDe(id); if (!t) return;
-    const campos = { status: feito ? "concluida" : "aberta", concluida_em: feito ? diaHoje() : null };
-    const antes = fontes.tarefas;
-    fontes.tarefas = aplicar(fontes.tarefas, { eventType: "UPDATE", new: { ...t, ...campos } }); // risca na hora
-    montar(); desenhar();
-    try {
-      const r = await api(`tarefas/${encodeURIComponent(t.id)}`, { method: "PUT", body: campos });
-      if (r && r.id) fontes.tarefas = aplicar(fontes.tarefas, { eventType: "UPDATE", new: r });
-      toast(feito ? "Tarefa concluída." : "Tarefa reaberta.", "ok");
-    } catch (err) { fontes.tarefas = antes; toast(err.message, "bad"); }
-    montar(); desenhar();
-    if (window.P3_TAREFAS) window.P3_TAREFAS.carregar().catch(() => {}); // conta do menu
+    const trocar = nova => { fontes.tarefas = aplicar(fontes.tarefas, { eventType: "UPDATE", new: nova }); montar(); desenhar(); };
+    trocar({ ...t, status: feito ? "concluida" : "aberta", concluida_em: feito ? hoje() : null }); // risca na hora
+    try { trocar(await window.P3_TAREFAS.concluir(t.id, feito)); }
+    catch (err) { trocar(t); toast(err.message, "bad"); }
   }
   async function abrirTarefa(t) {
     if (!window.P3_TAREFAS || !window.P3_TAREFAS.abrir) return toast("Tarefas ainda não carregou. Recarregue a página.", "bad");
@@ -257,7 +260,7 @@
   }
   function editarTarefa(id) { const t = tarefaDe(id); if (t) abrirTarefa(t); }
   function novaTarefa(dia) {
-    const resp = ui.quem === "Eduardo" || ui.quem === "Rafael" ? ui.quem : "Eduardo";
+    const resp = ui.quem === "Eduardo" || ui.quem === "Rafael" ? ui.quem : window.P3_TAREFAS.eu();
     abrirTarefa({ prazo: dia || ui.dia, responsavel: resp, prioridade: "media", status: "aberta" });
   }
 
@@ -265,11 +268,8 @@
     const i = itens.find(x => x.id === id); if (!i) return;
     if (i.fonte === "whatsapp") return painelWhatsapp(id);
     if (i.fonte === "tarefa") return editarTarefa(id);
-    if (i.fonte === "ficha") {
-      const fid = id.split(":")[1], f = (fontes.fichas || []).find(x => String(x.id) === fid);
-      if (opcoes.abrirFicha) return opcoes.abrirFicha(f ? f.nome : "");
-    }
-    if (i.link && i.link.rota) location.hash = `#/${i.link.rota}`;
+    const h = A().endereco(i.link);
+    if (h) window.P3.go(h);
   }
 
   function irDia(dia) { ui.dia = dia; ui.visao = "hoje"; desenhar(); }
@@ -279,7 +279,7 @@
   }
 
   function aoClicar(ev) {
-    const alvo = ev.target.closest("[data-ag-concluir],[data-ag-reabrir],[data-ag-editar],[data-ag-nova],[data-ag-feito],[data-ag-remover],[data-ag-conversa],[data-ag-visao],[data-ag-quem],[data-ag-andar],[data-ag-hoje],[data-ag-dia],[data-ag-info],[data-ag-item]");
+    const alvo = ev.target.closest("[data-ag-concluir],[data-ag-reabrir],[data-ag-editar],[data-ag-nova],[data-ag-feito],[data-ag-remover],[data-ag-conversa],[data-ag-visao],[data-ag-quem],[data-ag-andar],[data-ag-hoje],[data-ag-dia],[data-ag-tudo],[data-ag-info],[data-ag-item]");
     if (!alvo || !el.contains(alvo)) return;
     const d = alvo.dataset;
     if (d.agConcluir) return concluirTarefa(d.agConcluir, true);
@@ -294,25 +294,29 @@
     if (d.agAndar) return andar(Number(d.agAndar));
     if (alvo.hasAttribute("data-ag-hoje")) { ui.dia = hoje(); return desenhar(); }
     if (d.agDia) return irDia(d.agDia);
+    if (alvo.hasAttribute("data-ag-tudo")) { ui.tudo = !!d.agTudo; return desenhar(); }
     if (d.agInfo) return balaoGoogle(d.agInfo);
     if (d.agItem) return abrirItem(d.agItem);
   }
   function aoTeclar(ev) {
     if (ev.key !== "Enter" && ev.key !== " ") return;
-    const c = ev.target.closest && ev.target.closest('[data-ag-dia][role="button"]');
-    if (!c || !el.contains(c)) return;
-    ev.preventDefault(); irDia(c.dataset.agDia);
+    // Só o próprio item: os botões dentro dele já respondem ao teclado sozinhos.
+    const c = ev.target;
+    if (!c.matches || !c.matches('[role="button"][tabindex]') || !el.contains(c)) return;
+    ev.preventDefault(); c.click();
   }
 
   // ----- entrada -----
-  async function render(alvo, ops) {
+  async function render(alvo) {
     parar();
     const v = vez;
-    el = alvo; opcoes = ops || {}; falhas = new Set(); googleProblemas = []; aoVivo = "caido";
+    el = alvo; falhas = new Set(); googleProblemas = []; aoVivo = "caido";
     virarDia();
     if (!ui.dia) ui.dia = hoje();
     if (!A() || !T() || !window.P3_ICAL) { el.innerHTML = `<div class="note warn">A agenda ainda não está pronta neste aparelho. Recarregue a página.</div>`; return; }
-    el.innerHTML = `<div class="loading">Abrindo a agenda…</div>`;
+    // Já abriu antes nesta visita: mostra o que tinha e atualiza por cima.
+    if (fontes.tarefas) { pronta = true; montar(); desenhar(); }
+    else el.innerHTML = `<div class="loading">Abrindo a agenda…</div>`;
     el.onclick = aoClicar; el.onkeydown = aoTeclar;
     // Assina antes de carregar: o que mudar durante a carga entra na fila e é reaplicado por cima.
     assinar(v);

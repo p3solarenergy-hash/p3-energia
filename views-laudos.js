@@ -7,12 +7,17 @@
   "use strict";
   const { esc, $, $$, fmt, api, toast, opts, confirmar } = window.P3;
   const V = () => window.P3_PROPOSTA.visual;
-  const n = v => { if (v == null || v === "") return 0; if (typeof v === "number") return v; let s = String(v).trim().replace(/[R$\s%]/g, ""); if (/,/.test(s)) s = s.replace(/\./g, "").replace(",", "."); else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ""); const x = Number(s); return Number.isFinite(x) ? x : 0; };
+  const N = window.P3.num, n = v => N.valor(v); // vazio vale 0 nas contas
+  const semAcento = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const r2 = v => Math.round(v * 100) / 100;
   const brl = v => fmt.brl(v);
   const num = (v, d = 0) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
   const linhas = s => String(s || "").split("\n").map(x => x.trim()).filter(Boolean);
-  const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const hoje = () => window.P3.hoje();
+  const tarifa = v => n(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  // Nestes campos, ponto sozinho é casa decimal ("0.875"); nos demais (R$, kWh, módulos), "1.500" é mil e quinhentos.
+  const MEDIDAS = new Set(["kwp", "tar_b", "tar_fp", "tar_p", "meses_periodo"]);
+  const tipoNum = k => MEDIDAS.has(k) ? "medida" : "dinheiro";
   const TIPOS = { manutencao: "Manutenção", correcao: "Correção", economia: "Economia e payback" };
   const STATUS = { rascunho: ["Rascunho", ""], entregue: ["Entregue", "ok"] };
 
@@ -28,7 +33,7 @@
     manutencao: { kwp: "", modulos: "", inversor: "", resumo: "", secoes: SECOES_PREVENTIVA, conclusao: "Foram realizados os serviços de manutenção visando a segurança, a eficiência e a confiabilidade do sistema fotovoltaico.", fotos: [] },
     correcao: { kwp: "", modulos: "", inversor: "", resumo: "", secoes: [{ titulo: "Problema encontrado", itens: "", observacao: "", recomendacao: "" }, { titulo: "Correção executada", itens: "", observacao: "", recomendacao: "" }], conclusao: "Foram realizadas correções técnicas visando adequação elétrica, segurança operacional e melhoria da confiabilidade do sistema fotovoltaico e da infraestrutura associada.", fotos: [] },
     economia: {
-      periodo: "", fontes: "Relatórios do inversor + faturas da Copel", tar_b: 0.66, tar_fp: 0.43, tar_p: 1.49,
+      periodo: "", meses_periodo: "", fontes: "Relatórios do inversor + faturas da Copel", tar_b: 0.66, tar_fp: 0.43, tar_p: 1.49,
       unidades: [{ nome: "", grupo: "B", papel: "geradora", geracao: 0, instantaneo: 0, abatido_fp: 0, abatido_p: 0, exportado: 0, recebido: 0, fatura: 0, economia_manual: "", obs: "" }],
       investimento: "", data_instalacao: "", conclusao: ""
     }
@@ -38,6 +43,7 @@
 
   // ───────── economia ─────────
   const PAPEL = { geradora: "Geradora", beneficiaria: "Beneficiária", geradora_consumo: "Geradora com consumo" };
+  // meses_periodo: quantos meses o relatório cobre (vazio = 1). A conta do ano e o payback saem da economia por mês.
   function calcEconomia(d) {
     const tar = u => u.grupo === "A" ? { fp: n(d.tar_fp), p: n(d.tar_p) } : { fp: n(d.tar_b), p: n(d.tar_b) };
     const unidades = (d.unidades || []).map(u => {
@@ -48,9 +54,10 @@
     });
     const tot = k => unidades.reduce((s, u) => s + n(u[k]), 0);
     const economia = r2(tot("economia")), investimento = n(d.investimento);
+    const mesesPeriodo = n(d.meses_periodo) > 0 ? n(d.meses_periodo) : 1, porMes = economia / mesesPeriodo;
     const meses = d.data_instalacao ? Math.max(0, (new Date(hoje()) - new Date(d.data_instalacao + "T12:00:00")) / (864e5 * 30.44)) : 0;
-    return { unidades, geracao: tot("geracao"), usada: tot("usada"), economia, faturas: r2(tot("fatura")), anual: r2(economia * 12), investimento,
-      payback: investimento && economia ? investimento / (economia * 12) : null, meses, acumulada: meses ? r2(economia * meses) : 0 };
+    return { unidades, geracao: tot("geracao"), usada: tot("usada"), economia, faturas: r2(tot("fatura")), mesesPeriodo, anual: r2(porMes * 12), investimento,
+      payback: investimento && economia ? investimento / (porMes * 12) : null, meses, acumulada: meses ? r2(porMes * meses) : 0 };
   }
 
   // ───────── páginas ─────────
@@ -102,9 +109,9 @@
         <div class="card"><small>Unidades</small><b style="font-size:24px">${c.unidades.length}</b></div>
       </div>
       <h3 style="margin-top:26px">Tarifas utilizadas</h3>
-      <div class="grid g3"><div class="card"><small>Grupo B</small><b class="big">R$ ${num(n(d.tar_b), 2)}</b><span class="mut">/kWh</span></div>
-        <div class="card"><small>Grupo A · fora de ponta</small><b class="big">R$ ${num(n(d.tar_fp), 2)}</b><span class="mut">/kWh</span></div>
-        <div class="card"><small>Grupo A · ponta</small><b class="big">R$ ${num(n(d.tar_p), 2)}</b><span class="mut">/kWh</span></div></div>${v.pe(d)}</section>`);
+      <div class="grid g3"><div class="card"><small>Grupo B</small><b class="big">R$ ${tarifa(d.tar_b)}</b><span class="mut">/kWh</span></div>
+        <div class="card"><small>Grupo A · fora de ponta</small><b class="big">R$ ${tarifa(d.tar_fp)}</b><span class="mut">/kWh</span></div>
+        <div class="card"><small>Grupo A · ponta</small><b class="big">R$ ${tarifa(d.tar_p)}</b><span class="mut">/kWh</span></div></div>${v.pe(d)}</section>`);
     for (const u of c.unidades) {
       const linhasU = [["Geração total", u.geracao ? `${num(u.geracao)} kWh` : "—", u.geracao ? "produção do período" : "unidade sem geração própria"],
         ["Consumo instantâneo", `${num(u.instantaneo)} kWh`, "atendido direto pela geração (sem passar pelo relógio)"],
@@ -141,26 +148,39 @@
     if (params && params[0] === "proposta") return deProposta(main, params[1]);
     if (params && params[0]) return editor(main, params[0], params[1]);
     main.innerHTML = `<div class="loading">Carregando os relatórios…</div>`;
+    const ainda = window.P3.vez();
     let lista;
-    try { lista = await api("laudos"); } catch (e) { main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
-    if (window.P3.state.route !== "laudos") return;
-    lista.sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
+    try { lista = await leves(); } catch (e) { if (ainda()) main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
+    if (!ainda()) return;
+    const conta = s => lista.filter(x => x.status === s).length;
     main.innerHTML = `
       <div class="head"><div><p class="kicker">Obras e vendas</p><h1>Relatórios técnicos</h1><p>Relatórios de manutenção, de correção e de economia e payback, no padrão da P3 Energy.</p></div>
         <div class="actions">${Object.entries(TIPOS).map(([k, t], i) => `<a class="btn ${i ? "" : "primary"}" href="#/laudos/novo/${k}">+ ${esc(t)}</a>`).join("")}</div></div>
-      <div class="section"><div class="table-wrap"><table><thead><tr><th>Nº</th><th>Cliente</th><th>Tipo</th><th>Local</th><th>Data</th><th>Situação</th></tr></thead><tbody>
-        ${lista.map(x => { const [s, k] = STATUS[x.status] || [x.status, ""], pn = x.dados && x.dados.proposta_numero; return `<tr class="clickable" data-go="#/laudos/${encodeURIComponent(x.id)}"><td>${esc(x.numero || "—")}</td><td><b>${esc(x.cliente || "(sem nome)")}</b>${pn ? `<small>Proposta ${esc(pn)}</small>` : ""}</td><td>${esc(TIPOS[x.tipo])}</td><td>${esc(x.cidade || "")}</td><td>${fmt.data(x.data)}</td><td>${window.P3.badge(s, k)}</td></tr>`; }).join("") || `<tr><td colspan="6" class="empty">Nenhum relatório ainda.</td></tr>`}</tbody></table></div></div>`;
-    $$("[data-go]", main).forEach(tr => tr.onclick = () => window.P3.go(tr.dataset.go));
-    // Agendar a execução: abre a tarefa já ligada a este relatório (vira cobrança quando for concluída).
-    $$("thead tr", main).forEach(tr => tr.insertAdjacentHTML("beforeend", "<th></th>"));
-    $$("tr[data-go]", main).forEach(tr => tr.insertAdjacentHTML("beforeend", `<td class="right"><button type="button" class="btn ghost sm" data-agendar="${esc(decodeURIComponent(tr.dataset.go.split("/").pop()))}">📅 Agendar</button></td>`));
-    $$("[data-agendar]", main).forEach(b => b.onclick = e => { e.stopPropagation(); window.P3_TAREFAS.agendar("laudo", b.dataset.agendar); });
+      <div class="ob-filtros" style="margin-top:16px">
+        <div class="ob-chips">${[["", "Todos", lista.length], ...Object.entries(STATUS).map(([k, [l]]) => [k, l, conta(k)])].filter(([k, , q]) => !k || q || filtro.status === k).map(([k, l, q]) => `<button type="button" class="btn sm" data-st="${k}">${esc(l)} (${q})</button>`).join("")}</div>
+        <select id="ltTipo" aria-label="Tipo de relatório">${opts(Object.entries(TIPOS), filtro.tipo, "Todos os tipos")}</select>
+        <input id="ltBusca" type="search" placeholder="Buscar cliente, número ou local…" aria-label="Buscar relatório" value="${esc(filtro.busca)}">
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Nº</th><th>Cliente</th><th>Tipo</th><th>Local</th><th>Data</th><th>Situação</th><th></th></tr></thead><tbody id="ltLinhas"></tbody></table></div>`;
+    const linha = x => { const [s, k] = STATUS[x.status] || [x.status, ""]; return `<tr class="clickable" data-go="${window.P3.rota("laudos", x.id)}"><td style="white-space:nowrap">${esc(x.numero || "—")}</td><td><b>${esc(x.cliente || "(sem nome)")}</b>${x.proposta_id ? `<small>${window.P3.ver.proposta(x.proposta_id, `Proposta ${x.proposta_numero || "de origem"}`)}</small>` : ""}</td><td>${esc(TIPOS[x.tipo])}</td><td>${esc(x.cidade || "")}</td><td>${fmt.data(x.data)}</td><td>${window.P3.badge(s, k)}</td><td class="right"><button type="button" class="btn ghost sm" data-agendar="${esc(x.id)}">Agendar</button></td></tr>`; };
+    const mostrar = () => {
+      const q = semAcento(filtro.busca).trim();
+      const vis = lista.filter(x => (!filtro.status || x.status === filtro.status) && (!filtro.tipo || x.tipo === filtro.tipo) && (!q || semAcento(`${x.numero} ${x.cliente} ${x.cidade} ${x.proposta_numero || ""}`).includes(q)));
+      $$("[data-st]", main).forEach(b => { b.classList.toggle("primary", b.dataset.st === filtro.status); b.setAttribute("aria-pressed", b.dataset.st === filtro.status); });
+      $("#ltLinhas", main).innerHTML = vis.map(linha).join("") || `<tr><td colspan="7" class="empty">${lista.length ? "Nenhum relatório com esses filtros." : "Nenhum relatório ainda."}</td></tr>`;
+      // Agendar a execução: abre a tarefa já ligada a este relatório (vira cobrança quando for concluída).
+      $$("[data-agendar]", main).forEach(b => b.onclick = () => window.P3_TAREFAS.agendar("laudo", b.dataset.agendar));
+    };
+    $$("[data-st]", main).forEach(b => b.onclick = () => { filtro.status = b.dataset.st; mostrar(); });
+    $("#ltTipo", main).onchange = e => { filtro.tipo = e.target.value; mostrar(); };
+    $("#ltBusca", main).oninput = e => { filtro.busca = e.target.value; mostrar(); };
+    mostrar();
   }
-  async function numeroNovo() {
-    const ano = new Date().getFullYear(), todas = await api("laudos");
-    const doAno = todas.map(x => String(x.numero || "")).filter(x => x.startsWith(`RT-${ano}-`)).map(x => Number(x.split("-")[2]) || 0);
-    return `RT-${ano}-${String(Math.max(0, ...doAno) + 1).padStart(3, "0")}`;
-  }
+  const filtro = { status: "", tipo: "", busca: "" };
+  // Relatórios sem as fotos (só o que a lista usa), do mais novo para o mais antigo.
+  const leves = async () => (await window.P3_PROPOSTA.leve("laudos", "id,numero,tipo,cliente,cidade,data,status,criado_em,proposta_id:dados->>proposta_id,proposta_numero:dados->>proposta_numero"))
+    .map(x => { const d = x.dados || {}; return { ...x, proposta_id: x.proposta_id || d.proposta_id || "", proposta_numero: x.proposta_numero || d.proposta_numero || "" }; })
+    .sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
 
   // Proposta aceita → relatório técnico: abre o que já está ligado a ela ou começa um novo com os dados da proposta.
   const ligarProposta = (d, p) => {
@@ -175,34 +195,39 @@
   };
   async function deProposta(main, pid) {
     main.innerHTML = `<div class="loading">Procurando o relatório da proposta…</div>`;
+    const ainda = window.P3.vez();
     try {
-      const [p, todos] = await Promise.all([api(`propostas/${encodeURIComponent(pid)}`), api("laudos")]);
-      const ja = todos.filter(x => x.dados && x.dados.proposta_id === pid).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)))[0];
-      if (ja) return window.P3.go(`#/laudos/${encodeURIComponent(ja.id)}`);
+      const [p, todos] = await Promise.all([api(`propostas/${encodeURIComponent(pid)}`), leves()]);
+      if (!ainda()) return;
+      const ja = todos.find(x => x.proposta_id === pid);
+      if (ja) return location.replace(window.P3.rota("laudos", ja.id)); // no lugar deste endereço: Voltar cai na proposta
       return editor(main, "novo", p.tipo === "manutencao" ? "manutencao" : "correcao", p);
-    } catch (e) { main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; }
+    } catch (e) { if (ainda()) main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; }
   }
 
   // ───────── editor ─────────
   async function editor(main, id, tipoNovo, proposta) {
+    const ainda = window.P3.vez();
     let l;
     if (id === "novo") { if (!TIPOS[tipoNovo]) return window.P3.go("#/laudos"); l = { tipo: tipoNovo, status: "rascunho", dados: novos(tipoNovo) }; if (proposta) ligarProposta(l.dados, proposta); }
     else {
       main.innerHTML = `<div class="loading">Abrindo o relatório…</div>`;
-      try { l = await api(`laudos/${encodeURIComponent(id)}`); } catch (e) { main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
+      try { l = await api(`laudos/${encodeURIComponent(id)}`); } catch (e) { if (ainda()) main.innerHTML = `<div class="note bad">${esc(e.message)} <a href="#/laudos">Voltar aos relatórios</a></div>`; return; }
+      if (!ainda()) return;
       l.dados = dadosDe(l);
     }
-    const d = l.dados, v = V(); let sujo = false;
+    const d = l.dados, v = V(); let sujo = false, gravando = false;
+    window.P3.guardar(() => sujo || gravando);
     const campo = (k, rot, tipo = "text", extra = "") => tipo === "area" ? `<label class="f wide">${rot}<textarea data-k="${k}" rows="${extra || 3}">${esc(d[k] ?? "")}</textarea></label>`
-      : `<label class="f">${rot}<input data-k="${k}" ${tipo === "num" ? 'inputmode="decimal"' : `type="${tipo}"`} value="${esc(tipo === "num" ? String(d[k] ?? "").replace(".", ",") : d[k] ?? "")}"></label>`;
+      : `<label class="f">${rot}<input data-k="${k}" ${tipo === "num" ? `inputmode="decimal" data-num="${tipoNum(k)}"` : `type="${tipo}"`} value="${esc(tipo === "num" ? N.campo(d[k]) : d[k] ?? "")}"></label>`;
     const bloco = (titulo, html, aberto = true) => `<details class="pr-bloco" ${aberto ? "open" : ""}><summary>${titulo}</summary><div class="grid-form">${html}</div></details>`;
     const comum = bloco("Cliente e relatório", `${campo("cliente", "Cliente")}${campo("cidade", "Cidade")}${campo("endereco", "Endereço / local")}${campo("data", "Data", "date")}
       <label class="f">Contato no relatório<select data-k="vendedor">${opts(Object.entries(v.VENDEDORES).map(([k, x]) => [k, x.nome]), d.vendedor)}</select></label>
       ${l.tipo !== "economia" ? campo("tecnico", "Responsável técnico (vazio = contato)") + campo("titulo_capa", "Título da capa (opcional, ex.: Relatório técnico de sinistro)") : ""}
       <label class="f">Proposta de origem<select id="ltProposta"><option value="">${d.proposta_id ? esc(d.proposta_numero || "Carregando…") : "Nenhuma"}</option></select></label>
-      <p class="muted wide" id="ltPropMsg" style="margin:0;font-size:12.5px">${d.proposta_id ? "Ao salvar como <b>Entregue</b>, a proposta passa para <b>Executada</b>." : "Ligue à proposta aceita deste serviço."}</p>`);
+      <p class="muted wide" id="ltPropMsg" style="margin:0;font-size:12.5px"></p>`);
     const corpo = l.tipo === "economia"
-      ? bloco("Período e tarifas", `${campo("periodo", "Período (ex.: 31/12/2025 a 06/01/2026)")}${campo("fontes", "Fontes")}${campo("tar_b", "Tarifa Grupo B (R$/kWh)", "num")}${campo("tar_fp", "Grupo A fora de ponta (R$/kWh)", "num")}${campo("tar_p", "Grupo A ponta (R$/kWh)", "num")}`)
+      ? bloco("Período e tarifas", `${campo("periodo", "Período (ex.: 31/12/2025 a 06/01/2026)")}${campo("meses_periodo", "Meses que o período cobre (vazio = 1)", "num")}${campo("fontes", "Fontes")}${campo("tar_b", "Tarifa Grupo B (R$/kWh)", "num")}${campo("tar_fp", "Grupo A fora de ponta (R$/kWh)", "num")}${campo("tar_p", "Grupo A ponta (R$/kWh)", "num")}`)
         + bloco("Unidades", `<div class="wide" id="ltUnid"></div>`)
         + bloco("Payback e conclusão", `${campo("investimento", "Investimento do sistema (R$)", "num")}${campo("data_instalacao", "Data da instalação", "date")}${campo("conclusao", "Conclusão", "area", 4)}<p class="muted wide" id="ltCalc" style="margin:0;font-size:12.5px;white-space:pre-line"></p>`)
       : bloco("Sistema", `${campo("kwp", "Potência (kWp)", "num")}${campo("modulos", "Módulos", "num")}${campo("inversor", "Inversor")}${campo("resumo", "Resumo da visita (opcional)", "area", 3)}`)
@@ -217,14 +242,15 @@
     const zoom = () => { const doc = frame.contentDocument; if (doc && doc.documentElement) doc.documentElement.style.zoom = String(frame.clientWidth / 1480); };
     let timer = null;
     const atualizar = () => { clearTimeout(timer); timer = setTimeout(() => {
+      if (!frame.isConnected) return; // já saiu do editor
       const y = frame.contentWindow ? frame.contentWindow.scrollY : 0;
       frame.onload = () => { zoom(); frame.contentWindow.scrollTo(0, y); };
       frame.srcdoc = montar(l);
       const lc = $("#ltCalc", main);
       if (lc) { const c = calcEconomia(d); lc.textContent = `Economia no período ${brl(c.economia)} · por ano ${brl(c.anual)}${c.payback ? ` · payback ${num(c.payback, 1)} anos` : ""}${c.acumulada ? ` · ${brl(c.acumulada)} desde a instalação (${num(c.meses, 0)} meses)` : ""}.`; }
     }, 250); };
-    const NUMS = new Set(["kwp", "modulos", "tar_b", "tar_fp", "tar_p", "investimento"]);
-    $$("[data-k]", main).forEach(el => { el.oninput = el.onchange = () => { d[el.dataset.k] = NUMS.has(el.dataset.k) ? (el.value.trim() === "" ? "" : n(el.value)) : el.value; sujo = true; atualizar(); }; });
+    const NUMS = new Set(["meses_periodo", "kwp", "modulos", "tar_b", "tar_fp", "tar_p", "investimento"]);
+    $$("[data-k]", main).forEach(el => { el.oninput = el.onchange = () => { d[el.dataset.k] = NUMS.has(el.dataset.k) ? (el.value.trim() === "" ? "" : N.valor(el.value, el.dataset.num)) : el.value; sujo = true; atualizar(); }; });
 
     // Listas editáveis: seções (manutenção), unidades (economia) e fotos.
     const lista = (boxId, arr, campos, novo, rotulo) => {
@@ -234,14 +260,14 @@
           ? `<label class="f wide">${rot}<textarea data-li="${i}" data-c="${k}" rows="3">${esc(it[k] ?? "")}</textarea></label>`
           : tipo === "sel" ? `<label class="f">${rot}<select data-li="${i}" data-c="${k}">${opts(op, it[k])}</select></label>`
           : tipo === "img" ? `<label class="f wide">${rot}<span class="pr-img">${it.img ? `<img src="${it.img}" alt="">` : ""}<input type="file" accept="image/*" data-li="${i}" data-img="1"></span></label>`
-          : `<label class="f ${k === "titulo" || k === "nome" || k === "legenda" ? "wide" : ""}">${rot}<input data-li="${i}" data-c="${k}" ${tipo === "num" ? 'inputmode="decimal"' : ""} value="${esc(tipo === "num" ? String(it[k] ?? "").replace(".", ",") : it[k] ?? "")}"></label>`).join("")}</div>
+          : `<label class="f ${k === "titulo" || k === "nome" || k === "legenda" ? "wide" : ""}">${rot}<input data-li="${i}" data-c="${k}" ${tipo === "num" ? `inputmode="decimal" data-num="${tipoNum(k)}"` : ""} value="${esc(tipo === "num" ? N.campo(it[k]) : it[k] ?? "")}"></label>`).join("")}</div>
           <p style="margin:6px 0 0;display:flex;gap:6px">${i ? `<button type="button" class="btn ghost sm" data-sobe="${i}">↑</button>` : ""}<button type="button" class="btn ghost sm danger" data-tira="${i}">Tirar</button></p></div>`).join("")
           + `<button type="button" class="btn sm" data-mais>+ ${rotulo}</button>`;
-        $$("[data-c]", box).forEach(el => { el.oninput = el.onchange = () => { const it = arr[Number(el.dataset.li)], k = el.dataset.c, tipo = (campos.find(c => c[0] === k) || [])[2]; it[k] = tipo === "num" ? (k === "economia_manual" && el.value.trim() === "" ? "" : n(el.value)) : el.value; sujo = true; atualizar(); }; });
+        $$("[data-c]", box).forEach(el => { el.oninput = el.onchange = () => { const it = arr[Number(el.dataset.li)], k = el.dataset.c, tipo = (campos.find(c => c[0] === k) || [])[2]; it[k] = tipo === "num" ? (k === "economia_manual" && el.value.trim() === "" ? "" : N.valor(el.value, el.dataset.num)) : el.value; sujo = true; atualizar(); }; });
         $$("[data-img]", box).forEach(el => el.onchange = async () => { const f = el.files[0]; if (!f) return; try { arr[Number(el.dataset.li)].img = await v.imagem(f, 1400); sujo = true; desenhar(); atualizar(); } catch (e) { toast(e.message, "bad"); } });
         $$("[data-tira]", box).forEach(b => b.onclick = () => { arr.splice(Number(b.dataset.tira), 1); sujo = true; desenhar(); atualizar(); });
         $$("[data-sobe]", box).forEach(b => b.onclick = () => { const i = Number(b.dataset.sobe); [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]]; sujo = true; desenhar(); atualizar(); });
-        $("[data-mais]", box).onclick = () => { arr.push(novo()); desenhar(); };
+        $("[data-mais]", box).onclick = () => { arr.push(novo()); sujo = true; desenhar(); };
       };
       desenhar();
     };
@@ -274,39 +300,47 @@
       };
     }
 
+    const irPara = novo => location.replace(window.P3.rota("laudos", novo)); // no lugar de "novo" no histórico
     const salvar = async () => {
+      window.P3_OBRAS.conferirNumeros(main);
       const corpoL = { tipo: l.tipo, cliente: d.cliente || null, cidade: d.cidade || null, data: d.data || null, status: $("#ltStatus", main).value, dados: d };
-      if (!l.id) corpoL.numero = await numeroNovo();
-      const r = l.id ? await api(`laudos/${encodeURIComponent(l.id)}`, { method: "PUT", body: corpoL }) : await api("laudos", { method: "POST", body: corpoL });
-      sujo = false;
+      sujo = false; gravando = true; // o que for digitado enquanto grava volta a contar como não salvo
+      let r;
+      try { r = l.id ? await api(`laudos/${encodeURIComponent(l.id)}`, { method: "PUT", body: corpoL }) : await window.P3_PROPOSTA.criarNumerado("laudos", "RT", corpoL); }
+      catch (e) { sujo = true; throw e; } finally { gravando = false; }
       // Relatório entregue fecha o ciclo: a proposta aceita vira executada.
       if (corpoL.status === "entregue" && d.proposta_id) {
-        try { const p = await api(`propostas/${encodeURIComponent(d.proposta_id)}`); if (p.status === "aceita") { await api(`propostas/${encodeURIComponent(d.proposta_id)}`, { method: "PUT", body: { status: "executada" } }); toast(`Proposta ${p.numero || ""} marcada como executada.`, "ok"); } } catch (_) { }
+        try { const p = await api(`propostas/${encodeURIComponent(d.proposta_id)}`); if (p.status === "aceita") { await api(`propostas/${encodeURIComponent(d.proposta_id)}`, { method: "PUT", body: { status: "executada" } }); toast(`Proposta ${p.numero || ""} marcada como executada.`, "ok"); } } catch (e) { toast(`O relatório foi salvo, mas a proposta não passou para Executada: ${e.message}`, "bad"); }
       }
       return r;
     };
     // Lista das propostas para ligar (aceitas e executadas primeiro).
     const selP = $("#ltProposta", main);
-    if (selP) api("propostas").then(ps => {
+    const msgProposta = () => { $("#ltPropMsg", main).innerHTML = d.proposta_id ? `${window.P3.ver.proposta(d.proposta_id, `Abrir a proposta ${d.proposta_numero || "de origem"}`)} · Ao salvar como <b>Entregue</b>, ela passa para <b>Executada</b>.` : "Ligue à proposta aceita deste serviço."; };
+    msgProposta();
+    if (selP) window.P3_PROPOSTA.leve("propostas", "id,numero,cliente,status").then(ps => {
       const ord = { aceita: 0, executada: 1, enviada: 2 };
       ps = ps.filter(p => p.status !== "recusada").sort((a, b) => (ord[a.status] ?? 9) - (ord[b.status] ?? 9) || String(b.numero).localeCompare(String(a.numero)));
       selP.innerHTML = `<option value="">Nenhuma</option>` + ps.map(p => `<option value="${esc(p.id)}" ${p.id === d.proposta_id ? "selected" : ""}>${esc(`${p.numero || ""} · ${p.cliente || ""} (${p.status})`)}</option>`).join("");
-      selP.onchange = () => {
-        const p = ps.find(x => x.id === selP.value);
+      selP.onchange = async () => {
+        const quero = selP.value;
+        let p = null;
+        if (quero) { try { p = await api(`propostas/${encodeURIComponent(quero)}`); } catch (e) { toast(e.message, "bad"); selP.value = d.proposta_id || ""; return; } if (selP.value !== quero) return; }
         if (p) ligarProposta(d, p); else { d.proposta_id = ""; d.proposta_numero = ""; }
-        $$("[data-k]", main).forEach(el => { if (el.dataset.k in d && document.activeElement !== el) el.value = NUMS.has(el.dataset.k) ? String(d[el.dataset.k] ?? "").replace(".", ",") : d[el.dataset.k] ?? ""; });
+        msgProposta();
+        $$("[data-k]", main).forEach(el => { if (el.dataset.k in d && document.activeElement !== el) el.value = NUMS.has(el.dataset.k) ? N.campo(d[el.dataset.k]) : d[el.dataset.k] ?? ""; });
         sujo = true; atualizar();
       };
     }).catch(() => { });
-    $("#ltSalvar", main).onclick = async e => { const b = e.currentTarget; b.disabled = true; try { const r = await salvar(); toast("Relatório salvo.", "ok"); if (!l.id) return window.P3.go(`#/laudos/${encodeURIComponent(r.id)}`); l.numero = r.numero; } catch (err) { toast(err.message, "bad"); } finally { b.disabled = false; } };
+    $("#ltSalvar", main).onclick = async e => { const b = e.currentTarget; b.disabled = true; try { const r = await salvar(); toast("Relatório salvo.", "ok"); if (!l.id) { if (sujo) { l.id = r.id; l.numero = r.numero; } else if (ainda()) irPara(r.id); } } catch (err) { toast(err.message, "bad"); } finally { b.disabled = false; } };
     $("#ltStatus", main).onchange = () => { sujo = true; };
     $("#ltPdf", main).onclick = async () => {
-      try { if (sujo || !l.id) { const r = await salvar(); if (!l.id) { l.id = r.id; l.numero = r.numero; history.replaceState(null, "", `#/laudos/${encodeURIComponent(r.id)}`); window.P3.state.params = [r.id]; } } } catch (err) { return toast(err.message, "bad"); }
+      try { if (sujo || !l.id) { const r = await salvar(); if (!l.id) { l.id = r.id; l.numero = r.numero; if (ainda()) irPara(r.id); } } } catch (err) { return toast(err.message, "bad"); }
       toast("Na janela de impressão, escolha \"Salvar como PDF\".", "ok"); v.imprimirHtml(montar(l), `${TIPOS[l.tipo]} - ${d.cliente || l.numero || ""}`);
     };
     const exc = $("#ltExcluir", main);
-    if (exc) exc.onclick = async () => { if (!await confirmar("Excluir relatório", `Excluir o relatório ${esc(l.numero || "")}?`, "Excluir")) return; try { sujo = false; await api(`laudos/${encodeURIComponent(l.id)}`, { method: "DELETE" }); toast("Excluído.", "ok"); window.P3.go("#/laudos"); } catch (e) { toast(e.message, "bad"); } };
-    window.addEventListener("resize", zoom);
+    if (exc) exc.onclick = async () => { if (!await confirmar("Excluir relatório", `Excluir o relatório ${esc(l.numero || "")}?`, "Excluir")) return; try { await api(`laudos/${encodeURIComponent(l.id)}`, { method: "DELETE" }); sujo = false; toast("Excluído.", "ok"); window.P3.go("#/laudos"); } catch (e) { toast(e.message, "bad"); } };
+    v.aoRedimensionar(zoom);
     atualizar();
   }
 

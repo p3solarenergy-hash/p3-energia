@@ -65,3 +65,54 @@ test("ordenada por dia e hora; lerIcs e ocorrencias expostos", () => {
   assert.equal(evs.length, 3);
   assert.deepEqual(ocorrencias(evs[0], "2026-12-01", "2026-12-31"), ["2026-12-16"]);
 });
+
+test("alarme dentro do evento não troca a descrição nem o título", () => {
+  const [a] = um("UID:u1", "SUMMARY:Visita", "DESCRIPTION:Levar a escada", "DTSTART:20261215T120000Z", "BEGIN:VALARM", "ACTION:DISPLAY", "SUMMARY:Aviso", "DESCRIPTION:This is an event reminder", "TRIGGER:-P0DT0H30M0S", "END:VALARM", "LOCATION:Sala 2");
+  assert.deepEqual([a.titulo, a.descricao, a.local], ["Visita", "Levar a escada", "Sala 2"]);
+});
+
+test("mensal com vários dias do mês, e último dia do mês com -1", () => {
+  const a = um("UID:u1", "DTSTART;VALUE=DATE:20261005", "RRULE:FREQ=MONTHLY;BYMONTHDAY=5,20");
+  assert.deepEqual(a.map(x => x.dia), ["2026-12-05", "2026-12-20"]);
+  const b = um("UID:u2", "DTSTART;VALUE=DATE:20261130", "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1");
+  assert.deepEqual(b.map(x => x.dia), ["2026-12-31"]);
+  const c = um("UID:u3", "DTSTART;VALUE=DATE:20261005", "RRULE:FREQ=MONTHLY;BYMONTHDAY=5,20;COUNT=5");
+  assert.deepEqual(c.map(x => x.dia), ["2026-12-05"]); // out 5 e 20, nov 5 e 20, dez 5
+});
+
+test("mensal em duas segundas-feiras do mês e na última sexta", () => {
+  const a = um("UID:u1", "DTSTART;VALUE=DATE:20261005", "RRULE:FREQ=MONTHLY;BYDAY=1MO,3MO");
+  assert.deepEqual(a.map(x => x.dia), ["2026-12-07", "2026-12-21"]);
+  const b = um("UID:u2", "DTSTART;VALUE=DATE:20261030", "RRULE:FREQ=MONTHLY;BYDAY=-1FR");
+  assert.deepEqual(b.map(x => x.dia), ["2026-12-25"]);
+});
+
+test("mensal no dia 31 só cai em mês que tem 31", () => {
+  const r = expandir([{ id: "a", nome: "A", ics: cal(ev(["UID:u1", "DTSTART;VALUE=DATE:20261031", "RRULE:FREQ=MONTHLY"])) }], "2026-10-01", "2027-01-31");
+  assert.deepEqual(r.map(x => x.dia), ["2026-10-31", "2026-12-31", "2027-01-31"]);
+});
+
+test("repetição diária e semanal antiga continua aparecendo", () => {
+  assert.equal(um("UID:u1", "DTSTART:20150105T120000Z", "RRULE:FREQ=DAILY").length, 31);
+  assert.deepEqual(um("UID:u2", "DTSTART:20140106T120000Z", "RRULE:FREQ=WEEKLY").map(x => x.dia), ["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"]);
+  // De duas em duas semanas: pular o passado não pode trocar a semana da vez.
+  const longe = um("UID:u3", "DTSTART:20150105T120000Z", "RRULE:FREQ=WEEKLY;INTERVAL=2").map(x => x.dia);
+  assert.deepEqual(longe, ["2026-12-07", "2026-12-21"]);
+  const tres = um("UID:u4", "DTSTART;VALUE=DATE:20150101", "RRULE:FREQ=DAILY;INTERVAL=7").map(x => x.dia);
+  assert.deepEqual(tres, ["2026-12-03", "2026-12-10", "2026-12-17", "2026-12-24", "2026-12-31"]);
+});
+
+test("COUNT conta desde a primeira vez, mesmo antiga", () => {
+  assert.deepEqual(um("UID:u1", "DTSTART;VALUE=DATE:20150101", "RRULE:FREQ=DAILY;COUNT=10"), []);
+  assert.deepEqual(um("UID:u2", "DTSTART;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;COUNT=5").map(x => x.dia), ["2026-12-01", "2026-12-02"]);
+});
+
+test("evento de vários dias que começou antes da janela aparece; o que já acabou, não", () => {
+  const [a] = um("UID:u1", "SUMMARY:Feira", "DTSTART;VALUE=DATE:20261128", "DTEND;VALUE=DATE:20261204");
+  assert.deepEqual([a.dia, a.ateDia], ["2026-11-28", "2026-12-03"]);
+  assert.deepEqual(um("UID:u2", "DTSTART;VALUE=DATE:20261120", "DTEND;VALUE=DATE:20261201"), []);
+});
+
+test("regra semanal sem dia válido não trava", () => {
+  assert.deepEqual(um("UID:u1", "DTSTART;VALUE=DATE:20261207", "RRULE:FREQ=WEEKLY;BYDAY=XX").map(x => x.dia), ["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"]);
+});

@@ -5,20 +5,26 @@
 (function () {
   "use strict";
   const { esc, $, $$, fmt, api, toast, opts, modal, confirmar, formData, kpi, badge } = window.P3;
-  // Número digitado do jeito brasileiro: "6.000", "6.000,50", "6000,5" ou "6000.5".
-  const n = v => {
-    if (v == null || v === "") return 0; if (typeof v === "number") return v;
-    let s = String(v).trim().replace(/[R$\s]/g, "");
-    if (/,/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
-    else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
-    const x = Number(s); return Number.isFinite(x) ? x : 0;
-  };
+  const N = window.P3.num, n = v => N.valor(v); // vazio vale 0 nas contas
+  const igual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  // Campo de número: já guarda como número; vazio vira "" e o que não é número fica como texto (salvar avisa).
+  const lerCampo = i => { if (!i.dataset.num) return i.value; const v = N.ler(i.value, i.dataset.num); return v === null ? "" : Number.isNaN(v) ? i.value : v; };
+  // Antes de gravar: número que não dá para entender para a gravação e mostra qual campo é.
+  function conferirNumeros(el) {
+    const ruim = $$("[data-num]", el).find(i => Number.isNaN(N.ler(i.value, i.dataset.num)));
+    if (!ruim) return;
+    const rot = ruim.getAttribute("aria-label") || (ruim.closest("label") ? [...ruim.closest("label").childNodes].filter(x => x.nodeType === 3).map(x => x.textContent.trim()).join(" ") : "");
+    const fechado = ruim.closest("details:not([open])"); if (fechado) fechado.open = true;
+    ruim.focus();
+    throw new Error(`"${ruim.value}" não é um número${rot ? ` (campo ${rot})` : ""}. Corrija antes de salvar.`);
+  }
   const NUMEROS = ["kwp", "carregadores_dc", "carregadores_ac", "potencia_kw", "custo_material", "custo_mao_obra", "custo_outros", "imposto_pct", "admin_pct", "gestao_pct", "desconto", "valor_contratado"];
   const brl = v => fmt.brl(v);
   const brlK = v => { const a = Math.abs(v); return a >= 1e6 ? `R$ ${(v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} mi` : a >= 1e3 ? `R$ ${(v / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} mil` : brl(v); };
   const pct = v => `${(v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
   const dec = (v, d = 2) => (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: d });
 
+  const ROTULOS = { nome: "nome", contratante: "contratante", tipo: "tipo", status: "situação", cidade: "cidade", data_inicio: "início", data_fim: "conclusão", vendedor: "responsável", obs: "observações", drive_url: "pasta no Drive", kwp: "kWp", potencia_kw: "potência", carregadores_dc: "carregadores DC", carregadores_ac: "carregadores AC", modo: "forma de lançar", venda: "venda", custo: "custo", custo_material: "material", custo_mao_obra: "mão de obra", custo_outros: "outros custos", imposto_pct: "imposto", admin_pct: "administração", gestao_pct: "gestão", desconto: "desconto", valor_contratado: "valor contratado", itens: "itens do orçamento", solar: "parâmetros da obra solar", lancamentos: "pagamentos e recebimentos" };
   const CONTRATANTE = { uby: "Uby", terceiro: "Terceiro", p3: "P3 (venda própria)" };
   const STATUS = { estudo: ["Estudo", ""], orcamento: ["Orçamento", "info"], andamento: ["Em andamento", "warn"], concluida: ["Concluída", "ok"], cancelada: ["Cancelada", "bad"] };
   const TIPOS = ["Eletroposto DC", "Carregador EV comercial", "Carregador EV residencial", "Usina solar", "Sistema solar residencial", "Sistema solar comercial", "Manutenção", "Outros"];
@@ -70,7 +76,9 @@
       { categoria: "Outros", item: "Terrenista", unid: "un", qtd: 1, unit: 0 }
     ].map(i => ({ ...i, imp: false }));
   }
-  const NOMES_SOLAR = new Set(modeloSolar({}).map(i => i.item));
+  const NOMES_SOLAR = new Set(modeloSolar({}).map(i => i.item)), NOMES_MODELO = new Set([...MODELO.map(m => m.item), ...NOMES_SOLAR]);
+  // Itens que valem a pena gravar: os com valor e os escritos à mão. Linha do modelo sem valor (deste tipo ou do outro) sai.
+  const itensUteis = o => { const solar = ehSolar(o); return (o.itens || []).filter(i => n(i.qtd) * n(i.unit) || (i.item && !NOMES_MODELO.has(i.item)) || (!solar && n(i.qtd) && !NOMES_SOLAR.has(i.item))); };
   // Atualiza os itens automáticos pelos parâmetros e acrescenta os que faltam; o que foi digitado à mão fica.
   function aplicarModeloSolar(o) {
     for (const m of modeloSolar(o)) {
@@ -83,7 +91,9 @@
 
   // Mesmo cálculo da planilha: itens (+ imposto nos que levam), administração de obra (+ imposto sobre ela),
   // desenvolvimento/gestão sobre o subtotal e desconto. Se há valor contratado, ele é a venda.
-  function calc(o) {
+  // Obra vendida sem custo lançado não tem lucro de 100%: fica marcada e sai das somas de lucro e margem.
+  const calc = o => { const c = contas(o); return c.venda > 0 && !(c.custo > 0) ? { ...c, semCusto: true, custo: 0, lucro: 0, margem: 0 } : c; };
+  function contas(o) {
     const imp = n(o.imposto_pct) / 100;
     const pag = (o.lancamentos || []).filter(l => l.tipo !== "recebimento").reduce((s, l) => s + n(l.valor), 0);
     const rec = (o.lancamentos || []).filter(l => l.tipo === "recebimento").reduce((s, l) => s + n(l.valor), 0);
@@ -112,6 +122,51 @@
     const custo = aberto > 0 ? aberto : n(o.custo), venda = n(o.venda);
     return { custo, venda, lucro: venda - custo, margem: venda ? (venda - custo) / venda : 0, pag, rec };
   }
+
+  // ───────── gravação: só o que mudou nesta janela, por cima do que está na base agora ─────────
+  const lancLimpo = l => ({ ...l, valor: n(l.valor) });
+  // Identidade de um lançamento: o id, o arquivo do comprovante ou, nos antigos, o próprio conteúdo.
+  const chaveLanc = l => l.id ? `id:${l.id}` : l.anexo && l.anexo.caminho ? `arq:${l.anexo.caminho}` : `txt:${[l.data || "", l.tipo || "pagamento", l.descricao || "", l.parte || "", n(l.valor)].join("|")}`;
+  const novoId = () => `lc_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+  // antes = lançamentos quando a janela abriu; meus = [{ de: posição em "antes" ou -1 se é novo, l }]; agora = os da base.
+  // O que outra pessoa pôs, mudou ou tirou no meio do caminho continua valendo; só entra o que mudou aqui.
+  function juntarLancamentos(antes, meus, agora) {
+    const lista = (agora || []).map(l => ({ l })), ficou = new Map(meus.filter(m => m.de >= 0).map(m => [m.de, m.l])), voltam = [];
+    let duvidas = 0;
+    (antes || []).forEach((a, i) => {
+      const par = lista.find(x => !x.par && chaveLanc(x.l) === chaveLanc(a)), meu = ficou.get(i);
+      const mudei = meu && !igual(lancLimpo(meu), lancLimpo(a));
+      if (!par) { if (mudei) { voltam.push(meu); duvidas++; } return; }
+      par.par = true;
+      if (!meu) par.tirar = true;
+      else if (mudei) { if (!igual(lancLimpo(par.l), lancLimpo(a))) duvidas++; par.l = meu; }
+    });
+    return { lista: [...lista.filter(x => !x.tirar).map(x => x.l), ...voltam, ...meus.filter(m => m.de < 0).map(m => m.l)], duvidas };
+  }
+  const DAS_CONTAS = new Set(["tipo", "modo", "kwp", "venda", "custo", "custo_material", "custo_mao_obra", "custo_outros", "imposto_pct", "admin_pct", "gestao_pct", "desconto", "valor_contratado", "itens", "solar"]);
+  // orig = obra como veio da base ao abrir; inicial e corpo = o formulário ao abrir e agora; atual = a obra relida.
+  function montarGravacao(orig, inicial, corpo, atual, meus) {
+    const envio = {}, conflitos = [];
+    for (const k of Object.keys(corpo)) {
+      if (k === "lancamentos" || igual(corpo[k], inicial[k])) continue;
+      envio[k] = corpo[k];
+    }
+    const detalhado = (envio.modo || atual.modo) === "detalhado";
+    if (detalhado) { delete envio.venda; delete envio.custo; }
+    for (const k of Object.keys(envio)) if (!igual(orig[k], atual[k]) && !igual(envio[k], atual[k])) conflitos.push(k);
+    if (!igual(corpo.lancamentos, inicial.lancamentos)) {
+      const j = juntarLancamentos(orig.lancamentos, meus, atual.lancamentos);
+      envio.lancamentos = j.lista; if (j.duvidas) conflitos.push("lancamentos");
+    }
+    // Venda e custo calculados saem da obra já juntada, não da que estava aberta.
+    if (Object.keys(envio).some(k => DAS_CONTAS.has(k))) {
+      const c = calc({ ...atual, ...envio });
+      if (detalhado) envio.venda = c.venda;
+      if (c.semCusto) envio.custo = null; else envio.custo = c.custo;
+    }
+    return { envio, conflitos };
+  }
+
   const dataRef = o => o.data_fim || o.data_inicio || "";
   const ano = o => dataRef(o).slice(0, 4) || "Sem data";
 
@@ -126,7 +181,7 @@
     return `<svg viewBox="0 0 ${W} ${H}" class="ob-svg" role="img" aria-label="Faturamento e lucro por ano">
       ${grupos.map((g, i) => { const x = 10 + i * larg + larg / 2, l = Math.max(0, g.lucro); return `
         <rect x="${x - b - 1}" y="${y(g.venda)}" width="${b}" height="${H - pe - y(g.venda)}" rx="3" fill="var(--brand)"><title>${esc(g.k)}: faturamento ${brl(g.venda)}</title></rect>
-        <rect x="${x + 1}" y="${y(l)}" width="${b}" height="${H - pe - y(l)}" rx="3" fill="var(--lime)"><title>${esc(g.k)}: lucro ${brl(g.lucro)} (${pct(g.venda ? g.lucro / g.venda : 0)})</title></rect>
+        <rect x="${x + 1}" y="${y(l)}" width="${b}" height="${H - pe - y(l)}" rx="3" fill="var(--lime)"><title>${esc(g.k)}: lucro ${brl(g.lucro)} (${pct(g.comCusto ? g.lucro / g.comCusto : 0)})</title></rect>
         <text x="${x - b / 2 - 1}" y="${y(g.venda) - 5}" text-anchor="middle" class="ob-v">${brlK(g.venda).replace("R$ ", "")}</text>
         <text x="${x}" y="${H - 8}" text-anchor="middle" class="ob-l">${esc(g.k)}</text>`; }).join("")}
       <line x1="0" x2="${W}" y1="${H - pe}" y2="${H - pe}" stroke="var(--line)"/></svg>
@@ -135,21 +190,26 @@
   function barrasH(grupos) {
     if (!grupos.length) return `<p class="muted">Sem dados.</p>`;
     const max = Math.max(1, ...grupos.map(g => g.venda));
-    return `<div class="ob-h">${grupos.map(g => `<div class="ob-hl"><span title="${esc(g.k)}">${esc(g.k)}</span><div><i style="width:${Math.max(1, g.venda / max * 100)}%"></i></div><b>${brlK(g.venda)}</b><small>${g.n} obra${g.n > 1 ? "s" : ""} · margem ${pct(g.venda ? g.lucro / g.venda : 0)}</small></div>`).join("")}</div>`;
+    return `<div class="ob-h">${grupos.map(g => `<div class="ob-hl"><span title="${esc(g.k)}">${esc(g.k)}</span><div><i style="width:${Math.max(1, g.venda / max * 100)}%"></i></div><b>${brlK(g.venda)}</b><small>${g.n} obra${g.n > 1 ? "s" : ""} · ${g.comCusto ? `margem ${pct(g.lucro / g.comCusto)}` : "sem custo informado"}</small></div>`).join("")}</div>`;
   }
   const agrupar = (lista, chave) => {
     const m = new Map();
-    for (const o of lista) { const k = chave(o); const g = m.get(k) || { k, n: 0, venda: 0, custo: 0, lucro: 0 }; g.n++; g.venda += o._c.venda; g.custo += o._c.custo; g.lucro += o._c.lucro; m.set(k, g); }
+    for (const o of lista) { const k = chave(o); const g = m.get(k) || { k, n: 0, venda: 0, comCusto: 0, custo: 0, lucro: 0 }; g.n++; g.venda += o._c.venda; if (!o._c.semCusto) g.comCusto += o._c.venda; g.custo += o._c.custo; g.lucro += o._c.lucro; m.set(k, g); }
     return [...m.values()];
   };
 
   async function render(main) {
-    main.innerHTML = `<div class="loading">Carregando as obras…</div>`;
+    const ainda = window.P3.vez();
+    // Depois de salvar, a lista antiga fica na tela até a nova chegar: a página não pula para o começo.
+    if (!$("#obPonte", main)) main.innerHTML = `<div class="loading">Carregando as obras…</div>`;
     let obras;
-    try { obras = await api("obras"); } catch (e) { main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
-    if (window.P3.state.route !== "obras") return; // saiu da tela enquanto carregava
+    try { obras = await api("obras"); } catch (e) { if (ainda()) main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
+    if (!ainda()) return; // saiu da tela enquanto carregava
     obras.forEach(o => { o._c = calc(o); });
     desenhar(main, obras);
+    // #/obras/<id>: abre a obra em cima da lista.
+    const id = window.P3.idDoLink();
+    if (id) { const o = obras.find(x => x.id === id); if (o) editar(main, o); else toast("Esta obra não existe mais.", "bad"); }
     // Ponte com a Uby: busca sozinha ao abrir (no máximo a cada 10 minutos) ou pelo botão.
     let ultima = 0; try { ultima = Number(localStorage.getItem("p3-ponte-uby") || 0); } catch (_) { }
     if (Date.now() - ultima > 10 * 60 * 1000) sincronizarUby(main, false);
@@ -189,7 +249,7 @@
     const lista = obras.filter(o => (F.contratante === "todos" || (o.contratante || "p3") === F.contratante) && (F.ano === "todos" || ano(o) === F.ano) && (F.status === "todos" || (o.status || "concluida") === F.status)
       && (!F.busca || `${o.nome} ${o.tipo || ""} ${o.cidade || ""} ${o.vendedor || ""}`.toLowerCase().includes(F.busca.toLowerCase())));
     const validas = lista.filter(o => !["cancelada", "orcamento", "estudo"].includes(o.status));
-    const T = validas.reduce((t, o) => ({ venda: t.venda + o._c.venda, custo: t.custo + o._c.custo, lucro: t.lucro + o._c.lucro, kwp: t.kwp + n(o.kwp), pag: t.pag + o._c.pag, rec: t.rec + o._c.rec, aRec: t.aRec + (o._c.rec ? o._c.venda - o._c.rec : 0) }), { venda: 0, custo: 0, lucro: 0, kwp: 0, pag: 0, rec: 0, aRec: 0 });
+    const T = validas.reduce((t, o) => ({ venda: t.venda + o._c.venda, comCusto: t.comCusto + (o._c.semCusto ? 0 : o._c.venda), semCusto: t.semCusto + (o._c.semCusto ? 1 : 0), custo: t.custo + o._c.custo, lucro: t.lucro + o._c.lucro, kwp: t.kwp + n(o.kwp), pag: t.pag + o._c.pag, rec: t.rec + o._c.rec, aRec: t.aRec + (o._c.rec ? o._c.venda - o._c.rec : 0) }), { venda: 0, comCusto: 0, semCusto: 0, custo: 0, lucro: 0, kwp: 0, pag: 0, rec: 0, aRec: 0 });
     const andamento = lista.filter(o => o.status === "andamento").length, orcam = lista.filter(o => o.status === "orcamento").length;
     const porAno = agrupar(validas.filter(o => dataRef(o)), ano).sort((a, b) => a.k.localeCompare(b.k));
     const porTipo = agrupar(validas, o => o.tipo || "Sem tipo").sort((a, b) => b.venda - a.venda).slice(0, 8);
@@ -197,6 +257,7 @@
     const chip = (k, v, l) => `<button class="btn sm ${F[k] === v ? "primary" : ""}" data-f="${k}" data-v="${esc(v)}">${esc(l)}</button>`;
     const [col, dir] = F.ordem;
     const chaveOrd = { nome: o => o.nome.toLowerCase(), data: dataRef, venda: o => o._c.venda, custo: o => o._c.custo, lucro: o => o._c.lucro, margem: o => o._c.margem }[col];
+    const semC = o => o._c.semCusto ? `<span class="muted">não informado</span>` : "";
     lista.sort((a, b) => { const x = chaveOrd(a), y = chaveOrd(b); return (x < y ? -1 : x > y ? 1 : 0) * dir; });
     const th = (c, l, r) => `<th class="${r ? "right" : ""}" data-o="${c}" style="cursor:pointer">${l}${col === c ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`;
     const subObras = [andamento && `${andamento} em andamento`, orcam && `${orcam} em orçamento`].filter(Boolean).join(" · ") || (T.kwp ? `${dec(T.kwp, 1)} kWp solar` : "");
@@ -215,7 +276,7 @@
         ${kpi("Obras", String(lista.length), subObras, "lead")}
         ${kpi("Faturamento", brl(T.venda), validas.length ? `média de ${brlK(T.venda / validas.length)} por obra` : "")}
         ${kpi("Custo", brl(T.custo), T.pag ? `${brl(T.pag)} já pago` : "")}
-        ${kpi("Lucro", brl(T.lucro), `margem de ${pct(T.venda ? T.lucro / T.venda : 0)}`)}
+        ${kpi("Lucro", brl(T.lucro), `margem de ${pct(T.comCusto ? T.lucro / T.comCusto : 0)}${T.semCusto ? ` · ${T.semCusto} obra${T.semCusto > 1 ? "s" : ""} sem custo fora da conta` : ""}`)}
         ${T.rec ? kpi("Recebido", brl(T.rec), `falta ${brl(T.aRec)} nas obras com recebimento lançado`) : ""}
       </div>
       ${orcam ? `<p class="muted" style="font-size:12.5px;margin:6px 2px 0">Os números somam só obras em andamento e concluídas; orçamentos e canceladas ficam de fora.</p>` : ""}
@@ -225,9 +286,9 @@
       </div>` : ""}
       <div class="card section"><h2>Obras <small class="muted">(${lista.length})</small></h2>
         ${lista.length ? `<div class="table-wrap" style="box-shadow:none"><table><thead><tr>${th("nome", "Obra")}<th>Contratante</th>${th("data", "Data")}<th>Situação</th>${th("venda", "Venda", 1)}${th("custo", "Custo", 1)}${th("lucro", "Lucro", 1)}${th("margem", "Margem", 1)}</tr></thead><tbody>
-        ${lista.map(o => `<tr data-id="${esc(o.id)}" style="cursor:pointer"><td><b>${esc(o.nome)}</b><small>${esc([o.tipo, o.cidade, o.modo === "detalhado" ? "orçamento detalhado" : ""].filter(Boolean).join(" · "))}</small>${o.uby ? `<small class="ob-uby">Uby: ${esc(o.uby.status || "—")}${o.uby.progresso != null ? ` · ${dec(o.uby.progresso, 0)}%` : ""}</small>` : ""}</td>
+        ${lista.map(o => `<tr class="clickable" data-id="${esc(o.id)}" tabindex="0"><td><b>${esc(o.nome)}</b><small>${esc([o.tipo, o.cidade, o.modo === "detalhado" ? "orçamento detalhado" : ""].filter(Boolean).join(" · "))}</small>${o.uby ? `<small class="ob-uby">Uby: ${esc(o.uby.status || "—")}${o.uby.progresso != null ? ` · ${dec(o.uby.progresso, 0)}%` : ""}</small>` : ""}</td>
           <td>${esc(CONTRATANTE[o.contratante || "p3"])}</td><td>${esc(fmt.data(dataRef(o)))}</td><td>${badge(...(STATUS[o.status || "concluida"] || ["—", ""]))}</td>
-          <td class="right">${brl(o._c.venda)}</td><td class="right">${brl(o._c.custo)}</td><td class="right" style="color:${o._c.lucro < 0 ? "var(--bad)" : "inherit"}">${brl(o._c.lucro)}</td><td class="right">${pct(o._c.margem)}</td></tr>`).join("")}
+          <td class="right">${brl(o._c.venda)}</td><td class="right">${semC(o) || brl(o._c.custo)}</td><td class="right" style="color:${o._c.lucro < 0 ? "var(--bad)" : "inherit"}">${o._c.semCusto ? "—" : brl(o._c.lucro)}</td><td class="right">${o._c.semCusto ? "—" : pct(o._c.margem)}</td></tr>`).join("")}
         </tbody></table></div>` : `<div class="empty">Nenhuma obra ${obras.length ? "com esses filtros" : "lançada ainda"}.</div>`}
       </div>`;
 
@@ -236,7 +297,12 @@
     $("#fStatus").onchange = e => { filtro.status = e.target.value; desenhar(main, obras); };
     let t; $("#fBusca").oninput = e => { clearTimeout(t); t = setTimeout(() => { filtro.busca = e.target.value; desenhar(main, obras); const i = $("#fBusca"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
     $$("th[data-o]", main).forEach(h => h.onclick = () => { filtro.ordem = [h.dataset.o, col === h.dataset.o ? -dir : (h.dataset.o === "nome" ? 1 : -1)]; desenhar(main, obras); });
-    $$("tr[data-id]", main).forEach(r => r.onclick = () => editar(main, obras.find(o => o.id === r.dataset.id)));
+    // A obra abre em janela por cima da lista (sem recarregar); ctrl+clique abre em outra aba pelo endereço dela.
+    $$("tr[data-id]", main).forEach(r => {
+      const abrir = () => editar(main, obras.find(o => o.id === r.dataset.id));
+      r.onclick = e => { if (e.target.closest("a,button") || String(window.getSelection() || "").trim()) return; if (e.ctrlKey || e.metaKey) window.open(window.P3.rota("obras", r.dataset.id), "_blank", "noopener"); else abrir(); };
+      r.onkeydown = e => { if (e.target === r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); abrir(); } };
+    });
     $("#obUby").onclick = () => sincronizarUby(main, true);
     mostrarPonte();
     $("#novaSimples").onclick = () => editar(main, { modo: "simples", status: "concluida", contratante: "uby", lancamentos: [] });
@@ -246,9 +312,15 @@
   // ───────── cadastro / edição ─────────
   async function editar(main, orig) {
     const o = JSON.parse(JSON.stringify(orig)); delete o._c;
-    o.itens = o.itens || []; o.lancamentos = o.lancamentos || [];
+    o.itens = o.itens || []; o.lancamentos = o.lancamentos || []; o.modo = o.modo || "simples";
+    const eraDe = new Map(o.lancamentos.map((l, i) => [l, i])); // de qual lançamento da base saiu cada linha
     const campo = (nome, rot, extra = "", cls = "") => `<label class="f ${cls}">${rot}<input name="${nome}" value="${esc(o[nome] ?? "")}" ${extra}></label>`;
-    const html = `
+    const numero = (nome, rot, tipo) => `<label class="f">${rot}<input name="${nome}" inputmode="decimal" data-num="${tipo}" value="${esc(N.campo(o[nome]))}"></label>`;
+    // Atalho para a engenharia só nas obras que aparecem lá (em estudo, orçamento ou andamento).
+    const naEng = ["estudo", "orcamento", "andamento"].includes(o.status);
+    const html = `${o.id ? `<p class="ob-acoes" style="margin:0 0 4px">
+        ${naEng ? `<a class="btn sm" href="${window.P3.rota("engenharia", o.id)}">Fase, Copel e demandas</a>` : ""}<a class="btn sm" href="${window.P3.rota("comprovante", o.id)}">Lançar comprovante</a><button type="button" class="btn sm" id="obAgendar">Agendar</button>${/^https?:\/\//i.test(o.drive_url || "") ? `<a class="btn sm" href="${esc(o.drive_url)}" target="_blank" rel="noopener">Pasta no Drive</a>` : ""}<span id="obProposta"></span></p>
+      <div id="obTarefas" style="margin:0 0 12px"></div>` : ""}
       <div class="grid-form" id="obDados">
         ${campo("nome", "Obra", 'placeholder="Ex.: João Sampaio" autocomplete="off"', "wide")}
         <label class="f">Contratante<select name="contratante">${opts(Object.entries(CONTRATANTE), o.contratante || "uby")}</select></label>
@@ -258,10 +330,11 @@
         ${campo("data_inicio", "Início", 'type="date"')}
         ${campo("data_fim", "Conclusão", 'type="date"')}
         ${campo("vendedor", "Responsável / vendedor")}
+        ${campo("drive_url", "Pasta no Drive (link)", 'type="url" placeholder="https://drive.google.com/…" autocomplete="off"', "wide")}
         ${campo("obs", "Observações", "", "wide")}
       </div>
       <details class="ob-mais" ${o.kwp || o.carregadores_dc || o.carregadores_ac || o.potencia_kw ? "open" : ""}><summary>Potência e carregadores</summary>
-        <div class="grid-form" id="obPot">${campo("carregadores_dc", "Carregadores DC", 'inputmode="decimal"')}${campo("carregadores_ac", "Carregadores AC", 'inputmode="decimal"')}${campo("potencia_kw", "Potência (kW)", 'inputmode="decimal"')}${campo("kwp", "Solar (kWp)", 'inputmode="decimal"')}</div></details>
+        <div class="grid-form" id="obPot">${numero("carregadores_dc", "Carregadores DC", "dinheiro")}${numero("carregadores_ac", "Carregadores AC", "dinheiro")}${numero("potencia_kw", "Potência (kW)", "medida")}${numero("kwp", "Solar (kWp)", "medida")}</div></details>
       <div class="ob-modo"><button type="button" class="btn sm" data-modo="simples">Valor fechado</button><button type="button" class="btn sm" data-modo="detalhado">Orçamento detalhado</button></div>
       <div id="obValores"></div>
       ${o.uby ? painelUby(o.uby, o.uby_sync_em) : ""}
@@ -271,34 +344,43 @@
       <div id="obResumo" class="ob-resumo"></div>
       ${o.id ? `<p style="margin:14px 0 0"><button type="button" class="btn ghost sm danger" id="obExcluir">Excluir esta obra</button></p>` : ""}`;
 
-    let bg;
+    let bg, inicial;
+    // O formulário inteiro, do jeito que iria para a base.
+    const coletar = () => {
+      Object.assign(o, formData($("#obDados", bg)), formData($("#obPot", bg)));
+      const c = calc(o), nulo = v => v === "" || v == null ? null : n(v);
+      const corpo = { ...o, venda: c.venda, custo: c.semCusto ? null : c.custo, itens: itensUteis(o).map(i => ({ ...i, qtd: n(i.qtd), unit: n(i.unit) })),
+        solar: o.modo === "detalhado" && ehSolar(o) ? Object.fromEntries(Object.entries(solarDe(o)).map(([k, v]) => [k, typeof SOLAR_PADRAO[k] === "number" ? n(v) : v])) : (o.solar && !Array.isArray(o.solar) ? o.solar : null),
+        lancamentos: o.lancamentos.filter(l => n(l.valor) || l.descricao).map(lancLimpo) };
+      for (const k of NUMEROS) corpo[k] = nulo(corpo[k]);
+      for (const k of ["id", "criado_em", "atualizado_em", "uby", "uby_id", "uby_sync_em"]) delete corpo[k];
+      return corpo;
+    };
     const p = modal(o.id ? o.nome : "Nova obra", html, {
       wide: true, saveLabel: "Salvar obra",
       onSave: async () => {
-        Object.assign(o, formData($("#obDados", bg)), formData($("#obPot", bg)));
+        conferirNumeros(bg);
+        const corpo = coletar();
         if (!String(o.nome || "").trim()) throw new Error("Dê um nome para a obra.");
-        const c = calc(o);
-        const corpo = { ...o, venda: c.venda, custo: c.custo,
-          itens: o.modo !== "detalhado" ? [] : ehSolar(o)
-            ? o.itens.filter(i => n(i.qtd) * n(i.unit) || (i.item && !NOMES_SOLAR.has(i.item)))
-            : o.itens.filter(i => n(i.qtd) || (i.item && !MODELO.some(m => m.item === i.item))),
-          solar: o.modo === "detalhado" && ehSolar(o) ? Object.fromEntries(Object.entries(solarDe(o)).map(([k, v]) => [k, typeof SOLAR_PADRAO[k] === "number" ? n(v) : v])) : (o.solar && !Array.isArray(o.solar) ? o.solar : null),
-          lancamentos: o.lancamentos.filter(l => n(l.valor) || l.descricao) };
-        for (const k of NUMEROS) corpo[k] = corpo[k] === "" || corpo[k] == null ? null : n(corpo[k]);
-        corpo.itens = corpo.itens.map(i => ({ ...i, qtd: n(i.qtd), unit: n(i.unit) }));
-        corpo.lancamentos = corpo.lancamentos.map(l => ({ ...l, valor: n(l.valor) }));
-        if (o.modo !== "detalhado") corpo.valor_contratado = null;
-        delete corpo.id; delete corpo.criado_em; delete corpo.atualizado_em;
-        await api(o.id ? `obras/${encodeURIComponent(o.id)}` : "obras", { method: o.id ? "PUT" : "POST", body: corpo });
+        if (o.drive_url && !/^https?:\/\//i.test(o.drive_url.trim())) throw new Error("O link do Drive precisa começar com https://");
+        if (!o.id) { await api("obras", { method: "POST", body: corpo }); return; }
+        if (igual(corpo, inicial)) return;
+        const atual = await api(`obras/${encodeURIComponent(o.id)}`);
+        if (!atual || !atual.id) throw new Error("Esta obra foi excluída por outra pessoa.");
+        const meus = o.lancamentos.filter(l => n(l.valor) || l.descricao).map(l => ({ de: eraDe.has(l) ? eraDe.get(l) : -1, l: lancLimpo(l) }));
+        const { envio, conflitos } = montarGravacao(orig, inicial, corpo, atual, meus);
+        if (conflitos.length && !await confirmar("Outra pessoa mudou esta obra", `Enquanto esta janela estava aberta, também mudaram: <b>${esc(conflitos.map(k => ROTULOS[k] || k).join(", "))}</b>. Gravar o que está nesta janela por cima?`, "Gravar o meu")) return false;
+        await api(`obras/${encodeURIComponent(o.id)}`, { method: "PUT", body: envio });
       }
     });
     bg = [...document.querySelectorAll(".modal-bg")].pop();
+    const mexeu = () => bg.dispatchEvent(new Event("input")); // botão que muda algo também conta como edição por salvar
 
     const resumo = () => {
       const c = calc(o);
       $("#obResumo", bg).innerHTML = `
-        <div><small>Venda</small><b>${brl(c.venda)}</b></div><div><small>Custo</small><b>${brl(c.custo)}</b></div>
-        <div><small>Lucro</small><b style="color:${c.lucro < 0 ? "var(--bad)" : "var(--ok)"}">${brl(c.lucro)}</b><span>margem ${pct(c.margem)}</span></div>
+        <div><small>Venda</small><b>${brl(c.venda)}</b></div><div><small>Custo</small>${c.semCusto ? `<b class="muted">não informado</b>` : `<b>${brl(c.custo)}</b>`}</div>
+        ${c.semCusto ? "" : `<div><small>Lucro</small><b style="color:${c.lucro < 0 ? "var(--bad)" : "var(--ok)"}">${brl(c.lucro)}</b><span>margem ${pct(c.margem)}</span></div>`}
         ${c.pag || c.rec ? `<div><small>Pago até agora</small><b>${brl(c.pag)}</b><span>${c.custo ? pct(c.pag / c.custo) + " do custo" : ""}</span></div><div><small>Recebido</small><b>${brl(c.rec)}</b><span>falta ${brl(c.venda - c.rec)}</span></div>` : ""}`;
       if (o.modo !== "detalhado") return;
       c.linhas.forEach((l, i) => { const td = $(`[data-tot="${i}"]`, bg); if (td) td.textContent = brl(l.tot); });
@@ -324,66 +406,70 @@
     const valores = () => {
       $$("[data-modo]", bg).forEach(b => b.classList.toggle("primary", b.dataset.modo === o.modo));
       const box = $("#obValores", bg);
+      const caixa = (k, rot, tipo = "dinheiro", extra = "", dica = "") => `<label class="f">${rot}<input data-o="${k}" inputmode="decimal" data-num="${tipo}" value="${esc(N.campo(o[k]))}" ${extra}>${dica}</label>`;
       if (o.modo !== "detalhado") {
         box.innerHTML = `<div class="grid-form">
-          <label class="f">Venda (R$)<input data-o="venda" inputmode="decimal" value="${esc(o.venda ?? "")}" placeholder="6.000"></label>
-          <label class="f">Custo total (R$)<input data-o="custo" inputmode="decimal" value="${esc(o.custo ?? "")}" placeholder="5.000"><small>ou abra nos campos ao lado</small></label>
-          <label class="f">Material<input data-o="custo_material" inputmode="decimal" value="${esc(o.custo_material ?? "")}"></label>
-          <label class="f">Mão de obra<input data-o="custo_mao_obra" inputmode="decimal" value="${esc(o.custo_mao_obra ?? "")}"></label>
-          <label class="f">Outros (frete, deslocamento…)<input data-o="custo_outros" inputmode="decimal" value="${esc(o.custo_outros ?? "")}"></label></div>`;
-        $$("[data-o]", box).forEach(i => i.oninput = () => {
-          o[i.dataset.o] = i.value;
+          ${caixa("venda", "Venda (R$)", "dinheiro", 'placeholder="6.000"')}
+          ${caixa("custo", "Custo total (R$)", "dinheiro", 'placeholder="5.000"', '<small id="obCustoMsg"></small>')}
+          ${caixa("custo_material", "Material")}${caixa("custo_mao_obra", "Mão de obra")}${caixa("custo_outros", "Outros (frete, deslocamento…)")}</div>`;
+        // Com o custo aberto em partes, o total é a soma delas e não se digita.
+        const total = $('[data-o="custo"]', box), travar = () => {
           const aberto = n(o.custo_material) + n(o.custo_mao_obra) + n(o.custo_outros);
-          if (aberto > 0 && i.dataset.o !== "custo") { o.custo = aberto; $('[data-o="custo"]', box).value = dec(aberto); }
-          resumo();
-        });
+          total.readOnly = aberto > 0; total.style.opacity = aberto > 0 ? ".7" : "";
+          if (aberto > 0) { o.custo = aberto; total.value = N.campo(aberto); }
+          $("#obCustoMsg", box).textContent = aberto > 0 ? "soma dos campos ao lado" : "ou abra nos campos ao lado";
+        };
+        $$("[data-o]", box).forEach(i => i.oninput = () => { o[i.dataset.o] = lerCampo(i); travar(); resumo(); });
+        travar();
         return resumo();
       }
       const solar = ehSolar(o), s = solarDe(o);
+      const param = (k, rot, tipo = "dinheiro") => `<label class="f">${rot}<input data-s="${k}" inputmode="decimal" data-num="${tipo}" value="${esc(N.campo(s[k]))}"></label>`;
       box.innerHTML = (solar ? `<p class="muted" style="margin:4px 0 8px;font-size:12.5px">Obra solar: custos pela planilha de obra solar (por kWp, telhado ou solo). Preencha os parâmetros e toque em <b>Calcular pela planilha</b>; os itens sem cálculo (kit, estrutura, padrão…) você digita.</p>
         <div class="grid-form">
-          <label class="f">Potência (kWp)<input data-o="kwp" inputmode="decimal" value="${esc(o.kwp ?? "")}"></label>
+          ${caixa("kwp", "Potência (kWp)", "medida")}
           <label class="f">Instalação<select data-s="instalacao">${opts([["telhado", "Telhado"], ["solo", "Solo"]], s.instalacao)}</select></label>
-          <label class="f">Distância até a obra (km, ida)<input data-s="km" inputmode="decimal" value="${esc(s.km)}"></label>
-          <label class="f">Viagens da engenharia<input data-s="viagens_eng" inputmode="decimal" value="${esc(s.viagens_eng)}"></label>
-          <label class="f">Viagens da equipe<input data-s="viagens_equipe" inputmode="decimal" value="${esc(s.viagens_equipe)}"></label>
-          <label class="f">Pessoas na equipe<input data-s="pessoas" inputmode="decimal" value="${esc(s.pessoas)}"></label>
-          <label class="f">Dias de obra (hospedagem)<input data-s="dias" inputmode="decimal" value="${esc(s.dias)}"></label>
-          <label class="f">Margem P3 (R$/kWp)<input data-s="margem_kwp" inputmode="decimal" value="${esc(s.margem_kwp)}"></label>
+          ${param("km", "Distância até a obra (km, ida)")}
+          ${param("viagens_eng", "Viagens da engenharia")}
+          ${param("viagens_equipe", "Viagens da equipe")}
+          ${param("pessoas", "Pessoas na equipe")}
+          ${param("dias", "Dias de obra (hospedagem)")}
+          ${param("margem_kwp", "Margem P3 (R$/kWp)", "medida")}
           <label class="f">Faturamento<select data-s="faturamento">${opts([["p3", "Tudo pela P3 (NF de produto)"], ["direto", "Kit faturado direto ao cliente"]], s.faturamento)}</select></label>
-          <label class="f">% imposto · tudo pela P3<input data-s="imp_total" inputmode="decimal" value="${esc(s.imp_total)}"></label>
-          <label class="f">% imposto · NF de serviço<input data-s="imp_servico" inputmode="decimal" value="${esc(s.imp_servico)}"></label>
-          <label class="f">Valor contratado (R$)<input data-o="valor_contratado" inputmode="decimal" value="${esc(o.valor_contratado ?? "")}" placeholder="vazio = preço sugerido"></label></div>` : `<div class="grid-form">
-          <label class="f">% impostos<input data-o="imposto_pct" inputmode="decimal" value="${esc(o.imposto_pct ?? 6)}"></label>
-          <label class="f">% administração de obra<input data-o="admin_pct" inputmode="decimal" value="${esc(o.admin_pct ?? 0)}"></label>
-          <label class="f">% desenvolvimento/gestão<input data-o="gestao_pct" inputmode="decimal" value="${esc(o.gestao_pct ?? 0)}"></label>
-          <label class="f">Desconto / ajuste (R$)<input data-o="desconto" inputmode="decimal" value="${esc(o.desconto ?? "")}"></label>
-          <label class="f">Valor contratado (R$)<input data-o="valor_contratado" inputmode="decimal" value="${esc(o.valor_contratado ?? "")}" placeholder="vazio = CAPEX"><small>quando há valor fechado para a implantação</small></label></div>`) + `
+          ${param("imp_total", "% imposto · tudo pela P3", "medida")}
+          ${param("imp_servico", "% imposto · NF de serviço", "medida")}
+          ${caixa("valor_contratado", "Valor contratado (R$)", "dinheiro", 'placeholder="vazio = preço sugerido"')}</div>` : `<div class="grid-form">
+          ${caixa("imposto_pct", "% impostos", "medida", 'placeholder="0"')}${caixa("admin_pct", "% administração de obra", "medida", 'placeholder="0"')}${caixa("gestao_pct", "% desenvolvimento/gestão", "medida", 'placeholder="0"')}${caixa("desconto", "Desconto / ajuste (R$)")}
+          ${caixa("valor_contratado", "Valor contratado (R$)", "dinheiro", 'placeholder="vazio = CAPEX"', "<small>quando há valor fechado para a implantação</small>")}</div>`) + `
         <div class="ob-itens-wrap"><table class="ob-itens"><thead><tr><th>Categoria</th><th>Item</th><th>Un.</th><th class="right">Qtd</th><th class="right">Custo unit.</th><th title="Leva imposto">Imp.</th><th>Fornecedor</th><th class="right">Total</th><th></th></tr></thead><tbody id="obItens"></tbody></table></div>
         <p class="ob-acoes"><button type="button" class="btn sm" id="obAddItem">+ Item</button><button type="button" class="btn sm ${solar ? "primary" : "ghost"}" id="obModelo">${solar ? "Calcular pela planilha" : "Trazer itens do modelo"}</button><label class="muted"><input type="checkbox" id="obZerados"> mostrar itens zerados</label></p>
         <table class="ob-capex" id="obCapex"></table>`;
       $$("[data-o]", box).forEach(i => i.oninput = () => {
-        o[i.dataset.o] = i.value;
+        o[i.dataset.o] = lerCampo(i);
         if (i.dataset.o === "kwp") { const pot = $('#obPot [name="kwp"]', bg); if (pot) pot.value = i.value; }
         resumo();
       });
-      $$("[data-s]", box).forEach(i => { i[i.tagName === "SELECT" ? "onchange" : "oninput"] = () => { o.solar = { ...solarDe(o), [i.dataset.s]: i.value }; resumo(); }; });
+      $$("[data-s]", box).forEach(i => { i[i.tagName === "SELECT" ? "onchange" : "oninput"] = () => { o.solar = { ...solarDe(o), [i.dataset.s]: lerCampo(i) }; resumo(); }; });
       const zerados = $("#obZerados", box);
       zerados.checked = !o.id;
+      for (const ev of ["input", "change"]) zerados.addEventListener(ev, e => e.stopPropagation()); // só muda a vista, não a obra
+      // Quantidade em kWp, kW ou km aceita "5.445" como 5,445; nas outras unidades o ponto é milhar.
+      const tipoQtd = it => /^k(w|m)/i.test(it.unid || "") ? "medida" : "dinheiro";
       const linhasItens = () => {
         $("#obItens", box).innerHTML = o.itens.map((it, i) => `<tr data-i="${i}" ${!zerados.checked && !n(it.qtd) && it.item ? "hidden" : ""}>
           <td><select data-k="categoria">${opts([...new Set([...(it.categoria ? [it.categoria] : []), ...CATEGORIAS])].map(c => [c, c]), it.categoria || "Outros")}</select></td>
           <td><input data-k="item" value="${esc(it.item || "")}" style="min-width:170px"></td><td><input data-k="unid" value="${esc(it.unid || "un")}" style="width:46px"></td>
-          <td><input data-k="qtd" inputmode="decimal" value="${esc(it.qtd ?? 0)}" class="right" style="width:62px"></td><td><input data-k="unit" inputmode="decimal" value="${esc(it.unit ?? 0)}" class="right" style="width:96px"></td>
+          <td><input data-k="qtd" inputmode="decimal" data-num="${tipoQtd(it)}" value="${esc(N.campo(it.qtd ?? 0))}" class="right" style="width:62px" aria-label="Quantidade de ${esc(it.item || "item")}"></td><td><input data-k="unit" inputmode="decimal" data-num="dinheiro" value="${esc(N.campo(it.unit ?? 0))}" class="right" style="width:96px" aria-label="Custo unitário de ${esc(it.item || "item")}"></td>
           <td style="text-align:center"><input type="checkbox" data-k="imp" ${it.imp === false ? "" : "checked"}></td><td><input data-k="fornecedor" value="${esc(it.fornecedor || "")}" style="width:110px"></td>
           <td class="right" data-tot="${i}"></td><td><button type="button" class="btn ghost sm" data-del="${i}" aria-label="Tirar item">✕</button></td></tr>`).join("");
-        $$("#obItens [data-k]", box).forEach(inp => { const ev = inp.type === "checkbox" || inp.tagName === "SELECT" ? "onchange" : "oninput"; inp[ev] = () => { const it = o.itens[inp.closest("tr").dataset.i]; it[inp.dataset.k] = inp.type === "checkbox" ? inp.checked : inp.value; resumo(); }; });
-        $$("#obItens [data-del]", box).forEach(b => b.onclick = () => { o.itens.splice(Number(b.dataset.del), 1); linhasItens(); resumo(); });
+        $$("#obItens [data-k]", box).forEach(inp => { const ev = inp.type === "checkbox" || inp.tagName === "SELECT" ? "onchange" : "oninput"; inp[ev] = () => { const tr = inp.closest("tr"), it = o.itens[tr.dataset.i]; it[inp.dataset.k] = inp.type === "checkbox" ? inp.checked : lerCampo(inp); if (inp.dataset.k === "unid") { const q = $('[data-k="qtd"]', tr); q.dataset.num = tipoQtd(it); it.qtd = lerCampo(q); } resumo(); }; });
+        $$("#obItens [data-del]", box).forEach(b => b.onclick = () => { o.itens.splice(Number(b.dataset.del), 1); linhasItens(); resumo(); mexeu(); });
         resumo();
       };
       zerados.onchange = linhasItens;
       $("#obAddItem", box).onclick = () => { o.itens.push({ categoria: "Outros", item: "", unid: "un", qtd: 1, unit: 0, imp: true }); linhasItens(); $('[data-k="item"]', $$("#obItens tr", box).pop()).focus(); };
       $("#obModelo", box).onclick = () => {
+        mexeu();
         if (solar) { if (!n(o.kwp)) return toast("Informe a potência (kWp) da obra.", "bad"); aplicarModeloSolar(o); zerados.checked = true; linhasItens(); return toast("Itens calculados pela planilha de obra solar.", "ok"); }
         const tem = new Set(o.itens.map(i => i.item)); MODELO.filter(m => !tem.has(m.item)).forEach(m => o.itens.push({ ...m })); zerados.checked = true; linhasItens();
       };
@@ -396,7 +482,7 @@
         ${o.lancamentos.map((l, i) => `<tr data-i="${i}"><td><input type="date" data-k="data" value="${esc(l.data || "")}"></td>
           <td><select data-k="tipo">${opts([["pagamento", "Pagamento"], ["recebimento", "Recebimento"]], l.tipo || "pagamento")}</select></td>
           <td><input data-k="descricao" value="${esc(l.descricao || "")}" style="min-width:160px"></td><td><input data-k="parte" value="${esc(l.parte || "")}" style="width:130px"></td>
-          <td><input data-k="valor" inputmode="decimal" class="right" value="${esc(l.valor ?? "")}" style="width:100px"></td><td style="white-space:nowrap">${l.anexo && l.anexo.caminho ? `<button type="button" class="btn ghost sm" data-anexo="${i}" title="${esc(l.anexo.nome || "comprovante")}" aria-label="Abrir comprovante">📎</button>` : ""}<button type="button" class="btn ghost sm" data-del="${i}" aria-label="Tirar lançamento">✕</button></td></tr>`).join("")}
+          <td><input data-k="valor" inputmode="decimal" data-num="dinheiro" class="right" value="${esc(N.campo(l.valor))}" style="width:100px" aria-label="Valor de ${esc(l.descricao || "lançamento")}"></td><td style="white-space:nowrap">${l.anexo && l.anexo.caminho ? `<button type="button" class="btn ghost sm" data-anexo="${i}" title="${esc(l.anexo.nome || "comprovante")}" aria-label="Abrir comprovante">📎</button>` : ""}<button type="button" class="btn ghost sm" data-del="${i}" aria-label="Tirar lançamento">✕</button></td></tr>`).join("")}
         </tbody></table></div>` : ""}
         <p class="ob-acoes"><button type="button" class="btn sm" data-novo="pagamento">+ Pagamento</button><button type="button" class="btn sm" data-novo="recebimento">+ Recebimento</button>
           <label class="btn sm" for="obComp">+ Comprovante (PDF ou foto)</label><input type="file" id="obComp" accept="image/*,application/pdf,.pdf" multiple hidden><span class="muted" id="obCompAviso"></span></p>`;
@@ -412,39 +498,71 @@
             try { campos = C.interpretar(await C.ler(f, a => { av.textContent = a; }), f.name); } catch (_) { }
             av.textContent = "Guardando o arquivo…";
             const anexo = await C.anexar(o.id, f);
-            o.lancamentos.push({ data: campos.data || new Date().toISOString().slice(0, 10), tipo: campos.tipo, descricao: campos.descricao, parte: campos.parte, valor: campos.valor || "", anexo });
+            const novo = { id: novoId(), data: campos.data || window.P3.hoje(), tipo: campos.tipo, descricao: campos.descricao, parte: campos.parte, valor: campos.valor || "", anexo };
+            if (C.parecido(o.lancamentos, novo)) toast(`${f.name}: já existe um lançamento com o mesmo valor e a mesma data. Confira antes de salvar.`, "bad");
+            o.lancamentos.push(novo);
           } catch (err) { toast(err.message, "bad"); }
         }
         lanc(); resumo();
         const av2 = $("#obCompAviso", bg); if (av2) av2.textContent = arquivos.length ? "Confira o que foi lido e salve a obra." : "";
       };
-      $$("[data-k]", box).forEach(inp => { inp[inp.tagName === "SELECT" ? "onchange" : "oninput"] = () => { o.lancamentos[inp.closest("tr").dataset.i][inp.dataset.k] = inp.value; resumo(); }; });
-      $$("[data-del]", box).forEach(b => b.onclick = () => { o.lancamentos.splice(Number(b.dataset.del), 1); lanc(); resumo(); });
-      $$("[data-novo]", box).forEach(b => b.onclick = () => { o.lancamentos.push({ data: new Date().toISOString().slice(0, 10), tipo: b.dataset.novo, descricao: "", parte: "", valor: "" }); lanc(); $$('[data-k="descricao"]', box).pop().focus(); });
+      $$("[data-k]", box).forEach(inp => { inp[inp.tagName === "SELECT" ? "onchange" : "oninput"] = () => { o.lancamentos[inp.closest("tr").dataset.i][inp.dataset.k] = lerCampo(inp); resumo(); }; });
+      $$("[data-del]", box).forEach(b => b.onclick = () => { o.lancamentos.splice(Number(b.dataset.del), 1); lanc(); resumo(); mexeu(); });
+      $$("[data-novo]", box).forEach(b => b.onclick = () => { o.lancamentos.push({ id: novoId(), data: window.P3.hoje(), tipo: b.dataset.novo, descricao: "", parte: "", valor: "" }); lanc(); $$('[data-k="descricao"]', box).pop().focus(); });
     };
 
-    $$("[data-modo]", bg).forEach(b => b.onclick = () => {
+    $$("[data-modo]", bg).forEach(b => b.onclick = async () => {
+      if (b.dataset.modo === o.modo) return;
+      o.tipo = $('#obDados [name="tipo"]', bg).value; o.kwp = lerCampo($('#obPot [name="kwp"]', bg));
+      if (b.dataset.modo === "simples") {
+        // Do detalhado para o valor fechado: leva a venda e o custo calculados e guarda os itens para quando voltar.
+        const c = calc(o), q = o.itens.filter(i => n(i.qtd) * n(i.unit)).length;
+        if (q && !await confirmar("Trocar para valor fechado", `A venda (${brl(c.venda)}) e o custo (${brl(c.custo)}) do orçamento viram os valores fechados e você pode mudar os dois. ${q === 1 ? "O item continua guardado e volta" : `Os ${q} itens continuam guardados e voltam`} se você escolher "Orçamento detalhado" de novo.`, "Trocar")) return;
+        if (q) { o.venda = Math.round(c.venda * 100) / 100; o.custo = c.semCusto ? "" : Math.round(c.custo * 100) / 100; o.custo_material = o.custo_mao_obra = o.custo_outros = ""; }
+      }
       o.modo = b.dataset.modo;
-      o.tipo = $('#obDados [name="tipo"]', bg).value; o.kwp = $('#obPot [name="kwp"]', bg).value || o.kwp;
       if (o.modo === "detalhado" && !o.itens.length) {
         if (ehSolar(o)) { o.itens = []; aplicarModeloSolar(o); }
-        else { o.itens = MODELO.map(i => ({ ...i })); if (o.imposto_pct == null) o.imposto_pct = 6; }
+        else { o.itens = MODELO.map(i => ({ ...i })); if (o.imposto_pct == null || o.imposto_pct === "") o.imposto_pct = 6; }
       }
-      valores();
+      mexeu(); valores();
     });
-    // Mudar o tipo (carregador × solar) troca o modelo de custos do orçamento detalhado.
-    $('#obDados [name="tipo"]', bg).addEventListener("input", e => { const antes = ehSolar(o); o.tipo = e.target.value; if (o.modo === "detalhado" && antes !== ehSolar(o)) valores(); else resumo(); });
-    $('#obPot [name="kwp"]', bg).addEventListener("input", e => { o.kwp = e.target.value; const k = $('#obValores [data-o="kwp"]', bg); if (k) k.value = e.target.value; resumo(); });
+    // Mudar o tipo (carregador × solar) troca o modelo de custos: as linhas sem valor do modelo anterior saem.
+    $('#obDados [name="tipo"]', bg).addEventListener("input", e => { const antes = ehSolar(o); o.tipo = e.target.value; if (o.modo === "detalhado" && antes !== ehSolar(o)) { o.itens = itensUteis(o); valores(); } else resumo(); });
+    $('#obPot [name="kwp"]', bg).addEventListener("input", e => { o.kwp = lerCampo(e.target); const k = $('#obValores [data-o="kwp"]', bg); if (k) k.value = e.target.value; resumo(); });
     if ($("#obExcluir", bg)) $("#obExcluir", bg).onclick = async () => {
       if (!await confirmar("Excluir obra", `A obra <b>${esc(o.nome)}</b> e os lançamentos dela saem da base. Fica registrado na auditoria.`, "Excluir")) return;
-      try { await api(`obras/${encodeURIComponent(o.id)}`, { method: "DELETE" }); $("[data-x]", bg).click(); toast("Obra excluída.", "ok"); render(main); } catch (e) { toast(e.message, "bad"); }
+      try { await api(`obras/${encodeURIComponent(o.id)}`, { method: "DELETE" }); $('[data-x]:not([data-x="topo"])', bg).click(); toast("Obra excluída.", "ok"); render(main); } catch (e) { toast(e.message, "bad"); }
     };
-    o.modo = o.modo || "simples";
+    if (o.id) ligados(o, bg);
     valores(); lanc();
+    inicial = coletar();
     if (await p) { toast("Obra salva.", "ok"); render(main); }
+  }
+
+  // O que está ligado à obra: a proposta de onde ela saiu e as tarefas (com a cobrança que cada uma gerou).
+  async function ligados(o, bg) {
+    const V = window.P3.ver, agendar = $("#obAgendar", bg);
+    const tarefas = async () => {
+      const box = $("#obTarefas", bg); if (!box) return;
+      const ts = (await api("tarefas").catch(() => [])).filter(t => t.origem_tipo === "obra" && t.origem_id === o.id)
+        .sort((a, b) => (a.status === "concluida") - (b.status === "concluida") || String(a.prazo || "9999").localeCompare(String(b.prazo || "9999")));
+      const linha = t => `<li>${V.tarefa(t.id, t.titulo)} <span class="muted">${esc([t.responsavel, t.prazo ? `prazo ${fmt.data(t.prazo)}` : "", t.status === "concluida" ? "concluída" : t.status === "entregue" ? "entregue" : ""].filter(Boolean).join(" · "))}</span>${t.cobranca_id ? ` · ${V.conta(t.cobranca_id, "ver a cobrança")}` : ""}</li>`;
+      box.innerHTML = ts.length ? `<details class="ob-mais" ${ts.some(t => t.status !== "concluida") ? "open" : ""}><summary>Tarefas desta obra (${ts.length})</summary><ul class="ob-prox">${ts.map(linha).join("")}</ul></details>` : "";
+    };
+    agendar.onclick = async () => {
+      await window.P3_TAREFAS.agendar("obra", o.id);
+      tarefas();
+    };
+    tarefas();
+    let r = {};
+    try { r = await window.P3_SB.from("propostas").select("id,numero").eq("obra_id", o.id); } catch (_) { } // sem o atalho, a obra abre igual
+    const el = $("#obProposta", bg);
+    if (el && r.data) el.innerHTML = r.data.map(p => `<a class="btn sm" href="${window.P3.rota("propostas", p.id)}">Proposta ${esc(p.numero || "de origem")}</a>`).join("");
   }
 
   // A proposta solar usa a mesma planilha de custos de obra solar (views-propostas.js).
   window.P3_OBRA_SOLAR = { modeloSolar, aplicarModeloSolar, calc, SOLAR_PADRAO };
+  window.P3_OBRAS = { calc, itensUteis, juntarLancamentos, montarGravacao, conferirNumeros, novoId };
   window.P3.register("obras", { render });
 })();
