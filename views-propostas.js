@@ -67,6 +67,8 @@
       valor_equip: 0, valor_impl: 0, avista: "", parcelas: "3, 6, 12", juros_parcela: 3, prazo: "2 meses",
       // Pagamento separado (como na proposta da Multicampo): cada parte com seu à vista e seu parcelado, e tudo junto.
       pag_separado: true, pag_junto: true,
+      // Várias opções numa proposta só: esta é a opção 1 e as outras são propostas do gerador, pelos números.
+      opcao_nome: "", opcoes_de: "",
       avista_equip: "", parcelas_equip: "3, 6, 12", juros_equip: 3,
       avista_bat: "", parcelas_bat: "3, 6, 12", juros_bat: 3,
       avista_impl: "", parcelas_impl: "3", juros_impl: 0,
@@ -740,6 +742,48 @@
       </div>
       <p class="nota">As condições de pagamento da opção 1 estão na próxima página. A opção 2: ${brl(b.avista)} à vista${b.parcelas.length ? ` ou ${b.parcelas.map(x => `${x.q}× de ${brl(x.valor)}`).join(", ")}` : ""}.</p>${pe(d)}</section>`;
   }
+  // ───────── várias opções na mesma proposta ─────────
+  // A proposta aberta é a opção 1; as outras vêm de "opcoes_de" (números do gerador) e ficam em p._opcoes,
+  // carregadas pelo editor. Só solar e solar com bateria entram. Nada disso é gravado: cada opção segue editável na dela.
+  const numerosOpcoes = d => [...new Set(String(d.opcoes_de || "").toUpperCase().match(/P3-\d{4}-\d{3}/g) || [])];
+  const nomeOpcao = (o, d) => String(d.opcao_nome || "").trim() || String(d.cliente || "").split(" · ").slice(1).join(" · ").trim() || o.numero || "Opção";
+  const opcoesDe = p => (p._opcoes || []).filter(o => o && (o.tipo === "solar" || o.tipo === "bateria") && !soBateria(o));
+  async function carregarOpcoes(p) {
+    const nums = numerosOpcoes(dadosDe(p)).filter(x => x !== p.numero);
+    if (!nums.length) { p._opcoes = []; return []; }
+    const todas = await leve("propostas", "id,numero"), faltam = [], lista = [];
+    for (const nr of nums) {
+      const x = todas.find(t => t.numero === nr);
+      if (!x) { faltam.push(nr); continue; }
+      const o = await api(`propostas/${encodeURIComponent(x.id)}`);
+      if (o && (o.tipo === "solar" || o.tipo === "bateria") && !soBateria(o)) lista.push(o); else faltam.push(nr);
+    }
+    p._opcoes = lista;
+    return faltam;
+  }
+  const temBateria = (o, d) => o.tipo === "bateria" && n(d.bat_qtd) > 0;
+  function slideComparativo(p, d, c) {
+    const todas = [p, ...opcoesDe(p)].map((o, i) => { const od = i ? dadosDe(o) : d; return { o, d: od, c: i ? calc(o) : c, nome: nomeOpcao(o, od) }; });
+    const eco = d.mostrar_economia !== false;
+    const card = (x, i) => `<div class="card ${i ? "" : "lim"}" style="padding:24px 24px"><small>Opção ${i + 1} · ${esc(x.nome)}</small><b class="big" style="font-size:34px">${brl(x.c.investimento)}</b>
+      <ul class="lista" style="margin-top:10px"><li style="font-size:17px">${num(x.c.kwp, 2)} kWp · ${num(x.d.qtd_modulos)} módulos de ${num(x.d.modulo_w)} W</li>
+        <li style="font-size:17px">Gera cerca de ${num(x.c.geracao)} kWh/mês (${Math.round(x.c.cobertura * 100)}% do consumo atual)</li>
+        ${eco ? `<li style="font-size:17px">Economia de cerca de ${brl(x.c.mensal)} por mês${x.c.payback != null ? ` · se paga em ${num(x.c.payback, 1)} anos` : ""}</li>` : ""}
+        <li style="font-size:17px">${temBateria(x.o, x.d) ? `Bateria de ${numx(n(x.d.bat_kwh) * n(x.d.bat_qtd))} kWh · cerca de ${num(autonomiaDe(x.d), 1)} h de backup` : `${esc(x.o.tipo === "bateria" ? x.d.inv_hibrido || "Inversor híbrido" : x.d.inversor)}${x.o.tipo === "bateria" ? ", pronto para receber bateria" : ""}`}</li></ul></div>`;
+    return `<section class="slide">${topo("Opções", `${todas.length === 2 ? "Duas" : todas.length === 3 ? "Três" : todas.length} formas de fazer`)}
+      <div class="grid" style="grid-template-columns:repeat(${todas.length},1fr);gap:22px">${todas.map(card).join("")}</div>
+      <p class="nota">Consumo atual de ${num(c.consumo)} kWh/mês. As condições de pagamento de cada opção estão nas próximas páginas.</p>${pe(d)}</section>`;
+  }
+  function slideInvestimentoOpcao(o, i, dBase) {
+    const d = dadosDe(o), c = calc(o), bat = temBateria(o, d), fp = formasPagamento(o, d, c);
+    const det = [["Potência do sistema", `${num(c.kwp, 2)} kWp`], ["Módulos", `${num(d.qtd_modulos)} × ${num(d.modulo_w)} W ${d.modulo_marca}`], [o.tipo === "bateria" ? "Inversor híbrido" : "Inversor", o.tipo === "bateria" ? d.inv_hibrido : d.inversor], ["Geração média mensal", `${num(c.geracao)} kWh/mês`]];
+    if (bat) det.push(["Baterias", `${num(n(d.bat_qtd))} × ${numx(d.bat_kwh)} kWh · ${d.bat_modelo}`]);
+    return `<section class="slide">${topo(`Investimento · Opção ${i + 1}`, esc(nomeOpcao(o, d)))}
+      <table style="font-size:16px;margin-bottom:18px"><tbody>${det.filter(x => x[1]).map(([a, b]) => `<tr><td class="mut" style="width:30%;padding:6px 12px">${esc(a)}</td><td style="padding:6px 12px"><b>${esc(b)}</b></td></tr>`).join("")}
+        <tr class="tot"><td style="padding:9px 12px">Valor total do projeto</td><td class="n" style="padding:9px 12px">${brl(c.investimento)}</td></tr></tbody></table>
+      ${cardsPagamento(fp)}
+      <p class="nota" style="margin-top:10px">Tempo de execução: <b>${esc(d.prazo)}</b>. ${esc(d.pagamento_obs || "")} Parcelamento sujeito à aprovação.</p>${pe(dBase)}</section>`;
+  }
   function paginasBateria(p, d, c, v) {
     const pgs = [];
     pgs.push(capa(p, d, "Armazenamento<br>de energia", d.cidade ? `${d.cidade} · ${dataLonga(d.data)}` : dataLonga(d.data),
@@ -765,11 +809,11 @@
   function paginasSolar(p, d, c, v) {
     if (c.soBateria) return paginasBateria(p, d, c, v);
     const bat = p.tipo === "bateria", capKwh = n(d.bat_kwh) * (n(d.bat_qtd) || 1);
-    const pgs = [];
-    pgs.push(capa(p, d, bat ? "Energia solar<br>com bateria" : "Energia solar", d.cidade ? `${d.cidade} · ${dataLonga(d.data)}` : dataLonga(d.data),
+    const pgs = [], extras = opcoesDe(p), o1 = extras.length ? " · Opção 1" : "";
+    pgs.push(capa(p, extras.length ? { ...d, _kicker: `Proposta comercial · ${extras.length + 1} opções` } : d, bat ? "Energia solar<br>com bateria" : "Energia solar", d.cidade ? `${d.cidade} · ${dataLonga(d.data)}` : dataLonga(d.data),
       [[`${num(c.kwp, 2)} kWp`, "Potência do sistema"], [`${num(c.geracao)} kWh`, "Geração média mensal"], ...(d.mostrar_economia === false ? [] : [[`${Math.round(c.pct * 100)}%`, "Economia na conta"]])].concat(bat ? [[`${numx(capKwh)} kWh`, "Armazenamento"]] : [])));
     pgs.push(empresa(d));
-    if (d.mostrar_economia !== false) pgs.push(`<section class="slide">${topo("Estudo de consumo", "Simulação de economia")}
+    if (d.mostrar_economia !== false) pgs.push(`<section class="slide">${topo("Estudo de consumo" + o1, "Simulação de economia")}
       <div class="grid g3">
         <div class="card"><small>Custo sem solar (estimado)</small><b class="big">${brl(c.conta)}</b><span class="mut">por mês · ${num(c.consumo)} kWh</span></div>
         <div class="card"><small>Custo com solar (estimado)</small><b class="big">${brl(c.comSolar)}</b><span class="mut">por mês · taxa mínima e encargos</span></div>
@@ -779,7 +823,7 @@
         <div><h3>Energia</h3><ul class="lista"><li>Consumo médio: <b>${num(c.consumo)} kWh/mês</b></li><li>Geração projetada: <b>${num(c.geracao)} kWh/mês</b></li><li>Cobertura do consumo: <b>${Math.round(c.cobertura * 100)}%</b></li>${c.autoconsumo ? `<li>Consumido na hora (simultaneidade ${numx(d.simultaneidade)}%): <b>${num(c.autoconsumo)} kWh/mês</b></li>` : ""}</ul>${c.eco ? notaConta(d, c) : ""}</div>
         ${c.eco ? composicaoConta(d, c) : `<div><h3>Projeto</h3><ul class="lista"><li>Potência do sistema: <b>${num(c.kwp, 2)} kWp</b></li><li>${esc(`${num(d.qtd_modulos)} módulos ${d.modulo_marca} ${num(d.modulo_w)} W`)}</li><li>${esc(bat ? d.inv_hibrido : d.inversor)}</li></ul></div>`}
       </div>${pe(d)}</section>`);
-    if (d.mostrar_economia !== false) pgs.push(`<section class="slide">${topo("Retorno do investimento", "Retorno ao longo dos anos")}
+    if (d.mostrar_economia !== false) pgs.push(`<section class="slide">${topo("Retorno do investimento" + o1, "Retorno ao longo dos anos")}
       <div class="grid g4">
         <div class="card"><small>Economia 1º ano</small><b class="big">${brl(c.ano1)}</b></div>
         <div class="card"><small>Economia 5 anos</small><b class="big">${brl(c.ano5)}</b></div>
@@ -790,7 +834,7 @@
       <p class="nota">Economia acumulada em ${c.anos} anos: ${brl(c.total)}. Valores estimados com ${num(d.reajuste, 1)}% de reajuste anual da tarifa e ${num(d.degradacao, 1)}% de perda de rendimento dos módulos por ano${c.eco && d.regra !== "gd1" ? ", com o Fio B sobre a energia compensada subindo conforme a Lei 14.300 (até 100% em 2029)" : ""}.</p>${pe(d)}</section>`);
     const det = [["Potência do sistema", `${num(c.kwp, 2)} kWp`], ["Módulos", `${num(d.qtd_modulos)} × ${num(d.modulo_w)} W ${d.modulo_marca}`], [bat ? "Inversor híbrido" : "Inversor", bat ? d.inv_hibrido : d.inversor], ["Geração média mensal", `${num(c.geracao)} kWh/mês`], ["Estrutura", d.estrutura]];
     if (bat) det.push(["Baterias", `${num(n(d.bat_qtd) || 1)} × ${numx(d.bat_kwh)} kWh · ${d.bat_modelo}`]);
-    pgs.push(`<section class="slide">${topo("Detalhamento do projeto", "O sistema")}
+    pgs.push(`<section class="slide">${topo("Detalhamento do projeto" + o1, extras.length ? esc(nomeOpcao(p, d)) : "O sistema")}
       <div class="grid" style="grid-template-columns:1.35fr 1fr;gap:40px">
         <table><tbody>${det.filter(x => x[1]).map(([a, b]) => `<tr><td class="mut" style="width:40%">${esc(a)}</td><td><b>${esc(b)}</b></td></tr>`).join("")}</tbody></table>
         <div class="grid" style="gap:16px;align-content:start">
@@ -801,16 +845,17 @@
       </div>${pe(d)}</section>`);
     if (bat) pgs.push(...slidesBateria(d, c, true));
     if (bat && d.bat_modo === "ambas") pgs.push(slideOpcoes(d, c));
+    if (extras.length) pgs.push(slideComparativo(p, d, c));
     const itens = [["Equipamentos", "Módulos, inversor, estrutura e materiais", n(d.valor_equip)], ...(bat ? [["Baterias", `${d.bat_modelo} · ${d.inv_hibrido}`, n(d.valor_bateria)]] : []), ["Projeto e implantação", "Engenharia, homologação, instalação e materiais complementares", n(d.valor_impl)]].filter(x => x[2]);
     const fp = formasPagamento(p, d, c);
-    if (fp.separado) pgs.push(`<section class="slide">${topo("Investimento", "Condições comerciais")}
+    if (fp.separado) pgs.push(`<section class="slide">${topo("Investimento" + o1, extras.length ? esc(nomeOpcao(p, d)) : "Condições comerciais")}
       <table style="font-size:18px"><tbody>
         ${itens.map(([a, b, x]) => `<tr><td style="padding:10px 16px"><b>${esc(a)}</b><small>${esc(b)}</small></td><td class="n" style="padding:10px 16px">${brl(x)}</td></tr>`).join("")}
         <tr class="tot"><td style="padding:11px 16px">Valor total do projeto</td><td class="n" style="padding:11px 16px">${brl(c.investimento)}</td></tr></tbody></table>
       <h3 style="margin:20px 0 10px;font-size:14px;letter-spacing:.16em;color:var(--mut)">Formas de pagamento · cada parte separada${fp.mostrarJunto ? " ou o sistema completo" : ""}</h3>
       ${cardsPagamento(fp)}
       <p class="nota" style="margin-top:10px">Tempo de execução: <b>${esc(d.prazo)}</b>. ${esc(d.pagamento_obs || "")} Parcelamento sujeito à aprovação.</p>${pe(d)}</section>`);
-    else pgs.push(`<section class="slide">${topo("Investimento", "Condições comerciais")}
+    else pgs.push(`<section class="slide">${topo("Investimento" + o1, extras.length ? esc(nomeOpcao(p, d)) : "Condições comerciais")}
       <div class="grid" style="grid-template-columns:1.3fr 1fr;gap:44px">
         <div><table><thead><tr><th>Item</th><th class="n">Valor</th></tr></thead><tbody>
           ${itens.map(([a, b, x]) => `<tr><td><b>${esc(a)}</b><small>${esc(b)}</small></td><td class="n">${brl(x)}</td></tr>`).join("") || `<tr><td class="mut">Preencha os valores do projeto.</td><td></td></tr>`}
@@ -821,6 +866,7 @@
           ${fp.junto.parcelas.length ? `<div class="card"><small>Parcelado</small>${fp.junto.parcelas.map(x => `<div style="font-size:21px;padding:3px 0">${x.q}× <b>${brl(x.valor)}</b></div>`).join("")}<span class="mut" style="font-size:15px">sujeito à aprovação</span></div>` : ""}
         </div>
       </div>${pe(d)}</section>`);
+    extras.forEach((o, i) => pgs.push(slideInvestimentoOpcao(o, i + 1, d)));
     if (d.layout_img) pgs.push(`<section class="slide">${topo("Implantação", "Layout projetado")}<div style="position:absolute;left:84px;right:84px;top:220px;bottom:70px;background:#fff url('${d.layout_img}') center/contain no-repeat;border:1px solid var(--lin);border-radius:8px"></div>${pe(d)}</section>`);
     pgs.push(contato(d, v, ["Validação do projeto executivo", "Assinatura do contrato", "Homologação na concessionária", "Aquisição dos equipamentos", "Instalação e comissionamento", "Vistoria e conexão à rede"], "Estamos prontos para dar início ao seu projeto de energia."));
     return pgs;
@@ -1062,6 +1108,11 @@
         ...(() => { const fp = formasPagamento(p, d, c); return fp.separado ? [`• Investimento total de ${brl(c.investimento)}. Formas de pagamento:`, ...fp.grupos.map(g => `  – ${textoForma(g)}`), ...(fp.mostrarJunto ? [`  – ${textoForma(fp.junto)}`] : [])] : (() => { const j = fp.junto, ult = j.parcelas[j.parcelas.length - 1]; return [`• Investimento de ${brl(j.valor)}${j.avista < j.valor ? ` (à vista ${brl(j.avista)})` : ""}${ult ? `, ou em até ${ult.q}× de ${brl(ult.valor)}` : ""}`]; })(); })());
       if (c.payback != null && d.mostrar_economia !== false) msg.push(`• O sistema se paga em cerca de ${num(c.payback, 1)} anos, e em ${c.anos} anos a economia passa de ${brl(c.total)}`);
       if (bat && d.bat_modo === "ambas") { const b = calcSoBateria(d); msg.push("", `*Opção 2: só a bateria (sem solar)*`, `• ${numx(b.capKwh)} kWh de backup, cerca de ${num(b.autonomia, 1)} h, por ${brl(b.investimento)}${b.avista < b.investimento ? ` (à vista ${brl(b.avista)})` : ""}`, `• Não gera energia: protege nas quedas, mas a conta de luz não muda`); }
+      const extras = opcoesDe(p);
+      if (extras.length) {
+        msg.push("", `*As ${extras.length + 1} opções*`, `• Opção 1 · ${nomeOpcao(p, d)}: ${num(c.kwp, 2)} kWp, ${num(c.geracao)} kWh/mês, ${brl(c.investimento)}`);
+        extras.forEach((o, i) => { const od = dadosDe(o), oc = calc(o); msg.push(`• Opção ${i + 2} · ${nomeOpcao(o, od)}: ${num(oc.kwp, 2)} kWp, ${num(oc.geracao)} kWh/mês${temBateria(o, od) ? `, bateria de ${numx(n(od.bat_kwh) * n(od.bat_qtd))} kWh` : ""}, ${brl(oc.investimento)}${od.mostrar_economia === false ? "" : ` (economia de cerca de ${brl(oc.mensal)}/mês)`}`); });
+      }
     } else if (p.tipo === "ev") {
       const q = c.qtd, escopo = [`${q} ${q > 1 ? "carregadores" : "carregador"} ${d.corrente} de ${numx(d.potencia_kw)} kW${d.modelo ? ` (${d.modelo})` : ""}`];
       if (d.clamper) escopo.push(`${q} Mobi Smart Clamper`);
@@ -1254,7 +1305,10 @@
         ${marca("solar", campo("valor_equip", "Equipamentos (R$)", "num"))}${p.tipo === "bateria" ? campo("valor_bateria", "Sistema: baterias e inversor híbrido (R$)", "num") : ""}${marca("solar", campo("valor_impl", p.tipo === "bateria" ? "Implantação com solar (R$)" : "Projeto e implantação (R$)", "num"))}${p.tipo === "bateria" ? marca("bat", campo("valor_impl_bat", "Implantação só da bateria (R$)", "num")) : ""}
         ${campo("pag_separado", "Pagamento separado (cada parte à vista ou parcelada)", "check")}${campo("pag_junto", "Mostrar também o sistema + implantação", "check")}${marca("solar", '<p class="muted wide" style="margin:4px 0 0;font-size:12px;font-weight:600">Equipamentos</p>')}${marca("solar", campo("avista_equip", "À vista (R$) — vazio = valor", "num"))}${marca("solar", campo("parcelas_equip", "Parcelas (ex.: 3, 6, 12)"))}${marca("solar", campo("juros_equip", "Acréscimo no parcelado (%)", "num"))}${p.tipo === "bateria" ? `<p class="muted wide" style="margin:4px 0 0;font-size:12px;font-weight:600">Sistema (baterias e inversor)</p>${campo("avista_bat", "À vista (R$) — vazio = valor", "num")}${campo("parcelas_bat", "Parcelas")}${campo("juros_bat", "Acréscimo no parcelado (%)", "num")}` : ""}<p class="muted wide" style="margin:4px 0 0;font-size:12px;font-weight:600">Implantação</p>${campo("avista_impl", "À vista (R$) — vazio = valor", "num")}${campo("parcelas_impl", "Parcelas (ex.: 3)")}${campo("juros_impl", "Acréscimo no parcelado (%)", "num")}<p class="muted wide" style="margin:4px 0 0;font-size:12px;font-weight:600">Sistema + implantação (valor total)</p>${campo("avista", "À vista (R$) — vazio = valor total", "num")}${campo("parcelas", "Parcelas (ex.: 3, 6, 12)")}${campo("juros_parcela", "Acréscimo no parcelado (%)", "num")}
         ${campo("prazo", "Tempo de execução")}${campo("pagamento_obs", "Observação das condições", "area", 2)}
-        ${marca("solar", campo("reajuste", "Reajuste da tarifa ao ano (%)", "num"))}${marca("solar", campo("degradacao", "Perda dos módulos ao ano (%)", "num"))}${marca("solar", campo("anos", "Anos da projeção", "num"))}`);
+        ${marca("solar", campo("reajuste", "Reajuste da tarifa ao ano (%)", "num"))}${marca("solar", campo("degradacao", "Perda dos módulos ao ano (%)", "num"))}${marca("solar", campo("anos", "Anos da projeção", "num"))}`)
+      + marca("solar", bloco("Outras opções na mesma proposta", `
+        ${campo("opcao_nome", "Nome desta opção (opção 1)")}${campo("opcoes_de", "Juntar as propostas (números, ex.: P3-2026-044, P3-2026-045)")}
+        <p class="muted wide" style="margin:0;font-size:12px">Cada número vira uma opção a mais no PDF, com o comparativo e as condições de cada uma. Os valores de cada opção se editam na proposta dela.</p>`, !!d.opcoes_de));
     const manut = () => bloco("Sistema do cliente", `
         ${campo("kwp", "Potência (kWp)", "num")}${campo("modulos", "Módulos — vazio = kWp ÷ 550 W", "num")}
         ${escolha("estrutura", "Estrutura", [["telhado", "Telhado"], ["solo", "Solo"]])}${campo("km", "Distância até o cliente (km, ida)", "num")}
@@ -1753,6 +1807,15 @@
     };
     aoRedimensionar(ajustarZoom);
     atualizar();
+    // Opções de outras propostas: carrega ao abrir e quando a lista de números muda.
+    const opcoes = async () => {
+      try { const faltam = await carregarOpcoes(p); if (faltam.length) toast(`Não achei como opção: ${faltam.join(", ")} (precisa ser proposta solar ou solar com bateria).`, "bad"); }
+      catch (e) { toast(e.message, "bad"); }
+      if (ainda()) atualizar();
+    };
+    const campoOpcoes = $('[data-k="opcoes_de"]', main);
+    if (campoOpcoes) campoOpcoes.addEventListener("change", opcoes);
+    if (numerosOpcoes(d).length) opcoes();
   }
 
   // Ajuste da prévia ao tamanho da janela: vale só para o editor aberto (não acumula um a cada proposta).
