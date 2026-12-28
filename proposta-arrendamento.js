@@ -91,7 +91,7 @@
     if (d.mostrar_anos && x.anos.length > 1) {
       const max = Math.max(1, ...x.anos.map(a => a.economia));
       pgs.push(`<section class="slide">${h.topo("Próximos anos", `Economia em ${x.anos.length} anos`)}
-        <div style="display:flex;gap:28px;align-items:flex-end;height:360px">${x.anos.map(a => `<div style="flex:1;text-align:center"><b style="font-size:24px">${brl(a.economia)}</b><div style="height:${Math.max(4, Math.max(0, a.economia) / max * 230)}px;background:${a.economia < 0 ? "#c0533f" : "#a8c23c"};border-radius:4px;margin:10px 0"></div><b>${a.n}º ano · ${pct(a.economiaPct)}</b><br><span class="mut" style="font-size:15px">${esc(a.periodo)}</span></div>`).join("")}</div>
+        <div style="display:flex;gap:28px;align-items:flex-end;height:360px">${x.anos.map(a => `<div style="flex:1;text-align:center"><b style="font-size:24px">${brl(a.economia)}</b><div style="height:${Math.max(4, Math.max(0, a.economia) / max * 230)}px;background:${a.economia < 0 ? "#c0533f" : "var(--lim)"};margin:10px 0"></div><b>${a.n}º ano · ${pct(a.economiaPct)}</b><br><span class="mut" style="font-size:15px">${esc(a.periodo)}</span></div>`).join("")}</div>
         <p style="margin-top:26px">Soma dos ${x.anos.length} anos: <b>${brl(x.anos.reduce((s, a) => s + a.economia, 0))}</b></p>
         <p class="nota">Considera a cobrança crescente do Fio B prevista na Lei 14.300/2022${x.reajuste_tarifa ? ` e reajuste de ${x.reajuste_tarifa.toLocaleString("pt-BR")}% ao ano na tarifa da Copel` : ", sem reajuste na tarifa da Copel"}. Não inclui reajuste do contrato de arrendamento.</p>${h.pe(d)}</section>`);
     }
