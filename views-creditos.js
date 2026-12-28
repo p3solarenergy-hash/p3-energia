@@ -1,5 +1,5 @@
 // Créditos arrendados: créditos de energia de um cliente (dono) que a P3 transfere para uma UC da Uby
-// (ex.: Posto Central DC) e controla mês a mês. A Uby paga um R$/kWh sobre o compensado; o dono recebe o R$/kWh dele;
+// (ex.: um posto de recarga) e controla mês a mês. A Uby paga um R$/kWh sobre o compensado; o dono recebe o R$/kWh dele;
 // a P3 fica com a diferença. Conferência cruzada: kWh compensado na fatura Copel × kWh registrado na plataforma da Uby.
 // Mais tarde, as usinas arrendadas à Uby entram no mesmo controle (o lote passa a ser a usina).
 (function () {
@@ -84,8 +84,8 @@
             <td>${m.recebido_uby ? badge(`Recebido ${fmt.data(m.recebido_uby)}`, "ok") : `<button class="btn sm" data-rec="${esc(m.id)}">Recebi</button>`}</td>
             <td>${m.pago_dono ? badge(`Pago ${fmt.data(m.pago_dono)}`, "ok") : `<button class="btn sm" data-pag="${esc(m.id)}">Paguei</button>`}</td>
             <td class="right"><button class="btn ghost sm" data-edm="${esc(m.id)}">Editar</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Nenhum mês lançado. Use "+ Mês" e leia a fatura Copel da UC de destino.</div>`}
-      </div>`).join("") || `<div class="empty">Nenhum lote ainda. Cadastre os créditos transferidos para a UC do Posto Central DC em "+ Lote de créditos".</div>`}`;
-    $("#crNovo", main).onclick = () => editarLote(main, { arrendatario: "Uby", status: "ativo", data_transferencia: hoje(), destino_nome: "Posto Central DC" });
+      </div>`).join("") || `<div class="empty">Nenhum lote ainda. Cadastre os créditos transferidos para a UC de destino em "+ Lote de créditos".</div>`}`;
+    $("#crNovo", main).onclick = () => editarLote(main, { arrendatario: "Uby", status: "ativo", data_transferencia: hoje(), destino_nome: (lotes[0] || {}).destino_nome });
     $$("[data-lote]", main).forEach(b => b.onclick = () => editarLote(main, lotes.find(l => l.id === b.dataset.lote)));
     $$("[data-mes]", main).forEach(b => b.onclick = () => { const l = lotes.find(x => x.id === b.dataset.mes); editarMov(main, l, { lote_id: l.id, competencia: hoje().slice(0, 7) }); });
     $$("[data-edm]", main).forEach(b => b.onclick = () => { const m = movs.find(x => x.id === b.dataset.edm); editarMov(main, lotes.find(l => l.id === m.lote_id), m); });
@@ -106,11 +106,11 @@
     const l = { ...orig };
     const campo = (k, rot, extra = "", cls = "", tipo = "") => `<label class="f ${cls}">${rot}<input name="${k}" value="${esc(valorCampo(l[k], tipo))}" ${tipo ? `data-num="${tipo}" inputmode="decimal"` : ""} ${extra}></label>`;
     const html = `<div class="grid-form">
-      ${campo("nome", "Nome do lote", 'placeholder="Ex.: Créditos Fulano → Posto Central DC"', "wide")}
+      ${campo("nome", "Nome do lote", 'placeholder="Ex.: Créditos Fulano → Posto Tal"', "wide")}
       <label class="f">Usina<select name="usina_id">${opts(db().usinas.map(u => [u.id, u.nome]), l.usina_id, "— (sem usina)")}</select></label>
       <label class="f">Dono dos créditos<select name="dono_id">${opts(db().donos.map(d => [d.id, d.nome]), l.dono_id, "— (digite ao lado)")}</select></label>
       ${campo("dono_nome", "Ou o nome do dono")}
-      ${campo("uc_origem", "UC de origem dos créditos")}${campo("uc_destino", "UC de destino (Uby)")}${campo("destino_nome", "Nome do destino", 'placeholder="Posto Central DC"')}
+      ${campo("uc_origem", "UC de origem dos créditos")}${campo("uc_destino", "UC de destino (Uby)")}${campo("destino_nome", "Nome do destino", 'placeholder="Ex.: Posto Tal"')}
       ${campo("kwh_transferidos", "kWh transferidos", "", "", "dinheiro")}${campo("data_transferencia", "Data da transferência", 'type="date"')}
       ${campo("preco_uby_kwh", "Uby paga (R$/kWh compensado)", "", "", "medida")}${campo("preco_dono_kwh", "Dono recebe (R$/kWh)", "", "", "medida")}
       ${campo("uby_ref", "Referência na plataforma da Uby (opcional)")}

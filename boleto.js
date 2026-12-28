@@ -96,7 +96,7 @@
     const emp = plano.match(/([A-ZÀ-Ú][A-Za-zÀ-ú0-9 .&'-]{2,60}?(?:S\.?\s?A\.?|LTDA|ME|EIRELI))\s*-\s*CNPJ/);
     const pag = plano.match(/(?:Pagador|Sacado):?\s*([A-ZÀ-Ú][A-ZÀ-Ú0-9 .&'-]{3,60}?(?:LTDA|S\.?A\.?|ME|EIRELI))/);
     const doc = plano.match(/Ap[óo]lice\s*N[oº°.]*:?\s*(\d{6,})/i) || plano.match(/N[uú]mero\s+(?:do\s+)?Documento:?\s*([\w/.-]{4,})/i);
-    // O nome pode vir grudado no texto de antes ("…AGÊNCIA BANCÁRIA Allianz Seguros S.A."): fica só com o nome.
+    // O nome pode vir grudado no texto de antes ("…AGÊNCIA BANCÁRIA Seguradora Exemplo S.A."): fica só com o nome.
     let quem = emp ? emp[1].trim().split(/\s+/).slice(-6).join(" ") : "";
     const misto = quem.search(/\b[A-ZÀ-Ú][a-zà-ú]/);
     if (misto > 0 && /^[^a-zà-ú]+$/.test(quem.slice(0, misto))) quem = quem.slice(misto);

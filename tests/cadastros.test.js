@@ -63,11 +63,11 @@ test("terreno: o encerrado não aparece no cadastro; valor novo cria outro a par
   assert.strictEqual(C.mudancaTerreno(digitado(350), undefined, "u1", "2026-12", "2027-02").dados.inicio, "2027-02");
   assert.strictEqual(C.mudancaTerreno(digitado(null), undefined, "u1", "2026-12"), null);
 });
-test("aviso de contrato: só quando arrendamento, gestão ou situação mudam de verdade", () => {
+test("aviso de contrato: só quando arrendamento ou gestão mudam; desativar não muda o passado", () => {
   const d = { arrendamento_mensal: 1000, gestao_modo: "pct", gestao_pct: 10, gestao_valor: "", status: "ativa" };
   assert.deepStrictEqual(puro(C.mudouContrato(usina, d)), []);
   assert.deepStrictEqual(puro(C.mudouContrato(usina, { ...d, gestao_valor: 50 })), []); // valor fixo não vale no modo %
-  assert.deepStrictEqual(puro(C.mudouContrato(usina, { ...d, arrendamento_mensal: 1200, status: "inativa" })), ["arrendamento mensal", "situação"]);
+  assert.deepStrictEqual(puro(C.mudouContrato(usina, { ...d, arrendamento_mensal: 1200, status: "inativa" })), ["arrendamento mensal"]);
   assert.deepStrictEqual(puro(C.mudouContrato(usina, { ...d, gestao_pct: 12 })), ["gestão P3"]);
 });
 test("tarefas e propostas ligam pelo nome sem confundir nomes parecidos", () => {

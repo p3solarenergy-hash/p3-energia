@@ -1,13 +1,13 @@
 /*
   Fechamento em cards — contas puras: um card por cobrança (cliente + usinas), os passos do mês e o que falta.
 
-  Card de cobrança = regras ativas de NF/boleto do mesmo cliente e mesmas usinas (Norton = OTS 4 + OTS 2), ou,
-  sem regra, o cliente com UCs vinculadas a usinas (Star East → Rodney). Usina que não entra em nenhum card de
+  Card de cobrança = regras ativas de NF/boleto do mesmo cliente e mesmas usinas (Norte = SA 4 + SA 2), ou,
+  sem regra, o cliente com UCs vinculadas a usinas (Posto Leste → Renato). Usina que não entra em nenhum card de
   cobrança vira card de acompanhamento (só faturas, arrendamento e custos).
 
   Mês do card = mês de referência (competência das faturas e do fechamento da usina).
     atraso do cliente = rel_atraso (padrão 1): quantos meses depois do mês de referência ele é cobrado
-                        (a Prisma paga 2 meses depois: a nota de dez é do mês de out)
+                        (a Delta paga 2 meses depois: a nota de dez é do mês de out)
     nota do card     = da regra, com referencia = mês; sem referencia, competencia = mês + atraso
     prazo de emissão = dia da regra no mês da emissão (mês + atraso, ou a competência da nota)
     prazo relatório  = dia 5 de (mês + rel_atraso do cliente; padrão 1); o do dono, com o rel_atraso dele
@@ -42,7 +42,7 @@
         }
       }
     } else for (const uid of escolhidas) { const u = m.usinas.find(y => y.usina_id === uid); if (u) porUsina.set(uid, { arr: u.arrendamento, ger: u.geradoraPagaPor === "cliente" ? u.valorGeradora : 0 }); }
-    let arr = 0, ger = 0, gest = 0, custos = 0, parcial = false;
+    let arr = 0, ger = 0, gest = 0, custos = 0, imposto = 0, parcial = false;
     const usinas = [], avisos = [];
     for (const [uid, g] of porUsina) {
       const u = m.usinas.find(y => y.usina_id === uid); if (!u) continue;
@@ -50,11 +50,12 @@
       arr = r2(arr + g.arr); ger = r2(ger + g.ger);
       gest = r2(gest + u.gestao * parte);
       custos = r2(custos + (u.custosDono + u.geradoraDono) * parte);
+      imposto = r2(imposto + n(u.custoNf) * parte); // já está em "custos"
       if (u.faltam || u.avisos.length) { parcial = true; avisos.push(...u.avisos.map(a => `${u.usina.nome}: ${a}`)); }
       usinas.push({ id: uid, nome: u.usina.nome, dono_id: u.dono_id, arr: g.arr, ger: g.ger });
     }
     const uc = comUc ? ger : 0, cobrar = r2(arr + uc);
-    return { arr, ger, uc, comUc, gest, custos, cobrar, repasse: Math.max(0, r2(cobrar - uc - gest - custos)), usinas, parcial, avisos };
+    return { arr, ger, uc, comUc, gest, custos, imposto, cobrar, repasse: Math.max(0, r2(cobrar - uc - gest - custos)), usinas, parcial, avisos };
   }
 
   // Os envios são anotados desde out/26: antes disso não há como cobrar o que ninguém marcava.
@@ -107,10 +108,12 @@
 
     // Usinas ativas vinculadas a cada cliente pelas UCs (a mesma usina pode estar em mais de um cliente).
     const ucs = new Map((db.ucs || []).map(u => [u.id, u]));
+    const comFat = new Set((db.faturas || []).filter(f => f.competencia === comp).map(f => f.uc_id));
+    const contaUc = uc => uc.ativa !== 0 || comFat.has(uc.id); // UC desativada continua nos meses em que tem fatura
     const doCliente = new Map();
     for (const v of db.vinculos || []) {
       const uc = ucs.get(v.uc_id), us = usinas.get(v.usina_id);
-      if (!uc || uc.ativa === 0 || !uc.cliente_id || !us || us.status === "inativa") continue;
+      if (!uc || !contaUc(uc) || !uc.cliente_id || !us || motor.desativada(us, comp)) continue;
       if (!doCliente.has(uc.cliente_id)) doCliente.set(uc.cliente_id, new Set());
       doCliente.get(uc.cliente_id).add(v.usina_id);
     }
@@ -130,14 +133,14 @@
     for (const [cli, set] of doCliente) {
       if (comRegra.has(cli)) continue;
       const ids = [...set].sort(), chave = `cli:${cli}|${ids.join("+")}`;
-      // Sem regra, a cobrança começa no 1º mês em que o arrendamento de uma das usinas foi lançado (Star East: nov/26).
+      // Sem regra, a cobrança começa no 1º mês em que o arrendamento de uma das usinas foi lançado (Posto Leste: nov/26).
       const inicio = (db.usinaMes || []).filter(x => ids.includes(x.usina_id) && x.arrendamento != null && x.arrendamento !== "").map(x => x.competencia).sort()[0];
       if (!inicio || comp < inicio) continue;
       if (!grupos.has(chave)) grupos.set(chave, { chave, cliente_id: cli, usina_ids: ids, regras: [] });
     }
     // 3) Usinas ativas fora de qualquer cobrança: acompanhamento.
     const cobertas = new Set([...grupos.values()].flatMap(g => g.usina_ids));
-    const acomp = (db.usinas || []).filter(u => u.status !== "inativa" && !cobertas.has(u.id))
+    const acomp = (db.usinas || []).filter(u => !motor.desativada(u, comp) && !cobertas.has(u.id))
       .map(u => ({ chave: `us:${u.id}`, cliente_id: null, usina_ids: [u.id], regras: [], acompanhamento: true }));
 
     return [...grupos.values(), ...acomp].map(g => {
@@ -150,16 +153,15 @@
       const faltaFat = [], ucsSemFat = [];
       for (const u of us) {
         const row = rows.find(r => r.usina_id === u.id);
-        const vinc = (db.vinculos || []).filter(v => v.usina_id === u.id && ucs.get(v.uc_id) && ucs.get(v.uc_id).ativa !== 0);
-        const comFat = new Set((db.faturas || []).filter(f => f.competencia === comp).map(f => f.uc_id));
-        const ger = (db.ucs || []).filter(x => x.usina_geradora_id === u.id && x.ativa !== 0);
+        const vinc = (db.vinculos || []).filter(v => v.usina_id === u.id && ucs.get(v.uc_id) && contaUc(ucs.get(v.uc_id)));
+        const ger = (db.ucs || []).filter(x => x.usina_geradora_id === u.id && contaUc(x));
         const semFat = [...vinc.map(v => v.uc_id), ...ger.map(x => x.id)].filter(id => !comFat.has(id)), falta = semFat.length;
         ucsSemFat.push(...semFat);
         if (falta || (!row && (vinc.length || ger.length))) faltaFat.push(`${u.nome}: ${falta || "todas"} fatura(s)`);
       }
       passos.push({ id: "faturas", rotulo: "Faturas Copel do mês", feito: !faltaFat.length, manual: false, prazo: null, detalhe: faltaFat.join(" · "), ucs: [...new Set(ucsSemFat)] });
 
-      // 2 — arrendamento confirmado em cada usina. Usina com lote em Créditos arrendados (Garcia): o valor do mês é o
+      // 2 — arrendamento confirmado em cada usina. Usina com lote em Créditos arrendados (Gomes): o valor do mês é o
       // do lote (kWh da fatura × preço do dono, como no relatório de créditos); feito quando o mês está lançado lá.
       const cred = {};
       for (const u of us) {
@@ -222,7 +224,7 @@
             card.notaRepasse = r2(notasRep.reduce((s, x) => s + n(x.repasse_valor), 0));
             const pago = notasRep.every(x => x.repasse_status === "pago");
             card.valores.repasse = pago ? card.notaRepasse : Math.max(0, r2(notasRep.reduce((s, x) => s + n(x.valor), 0) - (cob.cobrar - cob.repasse)));
-            card.custosRepasse = r2(cob.custos);
+            card.custosRepasse = r2(cob.custos - cob.imposto); // o imposto da NF tem campo próprio na nota (%)
           }
           card.divergente = Math.abs(card.valores.cobrar - card.calculado.cobrar) > 0.009
             || (card.notaRepasse != null && Math.abs(card.valores.repasse - card.notaRepasse) > 0.009);
@@ -280,6 +282,16 @@
   // O próximo passo de um card: o que falta com o prazo mais cedo; sem prazo, na ordem do card.
   const proximoPasso = card => card.passos.filter(p => !p.feito).sort((a, b) => (a.prazo || "9999").localeCompare(b.prazo || "9999"))[0] || null;
 
+  // Situação de uma usina no mês, pelos passos dos cards de cobrança dela (com mais de um cliente, vale o mais atrasado).
+  // Não é gravada. A situação marcada à mão antes disso vale se estiver mais adiante (meses sem envios nem marcas).
+  const SITUACOES = ["aberto", "cobrado", "recebido", "repassado"];
+  function situacaoDaUsina(cards, usinaId, gravada) {
+    const feito = (c, id) => { const p = c.passos.find(x => x.id === id); return p ? (id === "repasse" ? p.repassado : p.feito) : false; };
+    const niveis = (cards || []).filter(c => c.tipo === "cobranca" && c.usina_ids.includes(usinaId))
+      .map(c => feito(c, "repasse") ? 3 : feito(c, "cliente_pagou") ? 2 : (c.regras.length ? feito(c, "emissao") : feito(c, "envio_cliente")) ? 1 : 0);
+    return SITUACOES[Math.max(niveis.length ? Math.min(...niveis) : 0, SITUACOES.indexOf(gravada), 0)];
+  }
+
   // Notas do card que têm repasse ao dono, e o card de uma nota qualquer.
   const notasDeRepasse = card => card.notas.filter(x => Number((card.regras.find(r => r.id === x.regra_id) || {}).repasse) === 1);
   const cardDaNota = (cards, nota) => (cards || []).find(c => c.notas.some(x => x.id === nota.id)) || null;
@@ -287,6 +299,10 @@
   // lançados depois dela. Várias, ou nota sem card: só a marca, porque não há como dividir o valor.
   const corpoRepasse = (card, data) => ({ repasse_status: "pago", repasse_em: data,
     ...(card && notasDeRepasse(card).length === 1 ? { repasse_valor: card.valores.repasse, custos_valor: card.custosRepasse } : {}) });
+
+  // Reembolsos que ficam quitados quando o repasse já descontou os custos do dono: os do mês de referência, das usinas
+  // do repasse, que a P3 já pagou e ainda estavam a receber.
+  const reembolsosDoRepasse = (custos, usinaIds, comp) => (custos || []).filter(c => usinaIds.includes(c.usina_id) && c.competencia === comp && c.reembolso === "dono" && fin.reembolsoPendente(c));
 
   // ───────── textos ─────────
   const brl = (v, idioma) => {
@@ -303,17 +319,19 @@
   };
   const nomeCusto = (d, t) => /^arrendamento$|terreno/i.test(d) ? t.land : /imposto da nf/i.test(d) ? `${t.tax}${(d.match(/\(([\d.,]+%)\)/) || [])[1] ? ` (${d.match(/\(([\d.,]+%)\)/)[1]})` : ""}` : d;
 
-  // Linhas da cobrança do mês, para ir junto com o texto do relatório do cliente (português).
+  // Linhas da cobrança do mês, para ir junto com o texto do relatório do cliente (português). O total é o do boleto ou da
+  // NF lançada; se ele não for a soma do cálculo de hoje, as linhas saem sem valor, para a conta não ficar sem fechar.
   function textoCobranca(card) {
     const cob = card.cobranca || { usinas: [], uc: 0, cobrar: card.valores.cobrar };
+    const total = card.valores.cobrar, fecha = Math.abs(total - cob.cobrar) < 0.01, valor = v => (fecha ? `: ${brl(v)}` : "");
     // Vencimento: o do boleto lançado; sem ele, o prazo do pagamento (e não o dia de emitir a nota).
     const boleto = card.notas.find(ehBoleto), pagar = card.passos.find(p => p.id === "cliente_pagou");
     const venc = (boleto && boleto.data_emissao) || (pagar && pagar.prazo) || null;
     return [
       `🧾 *Cobrança de ${mesNome(card.usinas[0] ? card.usinas[0].competencia : "", "pt")}*`,
-      ...cob.usinas.map(u => `• Arrendamento ${u.nome}: ${brl(u.arr)}`),
-      ...(cob.uc ? [`• Custos das UCs geradoras: ${brl(cob.uc)}`] : []),
-      `*Total: ${brl(cob.cobrar)}*${venc ? ` · vencimento ${dataBr(venc)}` : ""}`
+      ...cob.usinas.map(u => `• Arrendamento ${u.nome}${valor(u.arr)}`),
+      ...(cob.uc ? [`• Custos das UCs geradoras${valor(cob.uc)}`] : []),
+      `*Total: ${brl(total)}*${venc ? ` · vencimento ${dataBr(venc)}` : ""}`
     ].join("\n");
   }
 
@@ -350,5 +368,5 @@
     return r2(v);
   }
 
-  return { INICIO_ENVIOS, lerArrendamento, cobranca, prazoPagamento, montarCards, pendencias, proximoPasso, notaDoMes, aEmitir, atrasoNf, notasDeRepasse, cardDaNota, corpoRepasse, textoCobranca, textoDono };
+  return { INICIO_ENVIOS, lerArrendamento, cobranca, prazoPagamento, montarCards, pendencias, proximoPasso, situacaoDaUsina, notaDoMes, aEmitir, atrasoNf, notasDeRepasse, cardDaNota, corpoRepasse, reembolsosDoRepasse, textoCobranca, textoDono };
 });
