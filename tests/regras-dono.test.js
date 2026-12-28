@@ -88,3 +88,11 @@ test("situação do mês vem dos passos; vale a marcada à mão se estiver mais 
   assert.equal(s([card([])], "repassado"), "repassado");
   assert.equal(s([], undefined), "aberto");
 });
+
+test("imposto da NF: cai no mês que a nota cobra, mesmo com duas notas emitidas no mesmo mês", () => {
+  const usinas = [us("a", { arrendamento_mensal: 5000 })];
+  const nota = (id, referencia, valor) => ({ id, tipo: "nf", emitente: "p3", usina_ids: ["a"], competencia: "2026-08", referencia, valor, custo_pct: 6, repasse_valor: 1, status: "emitida" });
+  const d = db({ usinas, notasFiscais: [nota("n1", "2026-06", 4000), nota("n2", "2026-07", 5000)] });
+  assert.deepEqual(["2026-06", "2026-07", "2026-08"].map(c => linha(d, c).custoNf), [240, 300, 0]);
+  assert.equal(linha(db({ usinas, notasFiscais: [{ ...nota("n3", null, 5000) }] }), "2026-08").custoNf, 300); // sem referência: vale o mês da nota
+});
