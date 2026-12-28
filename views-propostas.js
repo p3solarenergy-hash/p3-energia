@@ -597,13 +597,13 @@
     @font-face{font-family:"Barlow Condensed";src:url("fontes/barlow-condensed-600.woff2") format("woff2");font-weight:600 800;font-display:swap}
     :root{--esc:#2a381b;--ver:#5a6f35;--lim:#92ac2a;--off:#f6f5f0;--txt:#1b2412;--mut:#5f6858;--lin:#dedfd2;--cond:'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif}
     *{box-sizing:border-box} html,body{margin:0;padding:0} body{font-family:Barlow,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:var(--txt);-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .slide{position:relative;width:1440px;height:810px;overflow:hidden;background:var(--off);padding:60px 84px;page-break-after:always;break-after:page}
+    .slide{position:relative;width:1440px;height:810px;overflow:hidden;background:var(--off);padding:44px 84px 60px;page-break-after:always;break-after:page}
     .slide.dark{background:var(--esc);color:#f6f5f0} .slide.dark .mut{color:#c3cab0}
     .kicker{font-size:20px;line-height:1.2;font-weight:500;color:var(--ver)} .dark .kicker{color:#c3cab0}
     h1,h2{font-family:var(--cond);font-weight:600;margin:6px 0 0;line-height:1}
     h1{font-size:124px;line-height:.9} h2{font-size:60px;max-width:1080px} h3{font-family:var(--cond);font-weight:600;font-size:27px;line-height:1.1;margin:0 0 10px}
-    .traco{width:72px;height:8px;background:var(--lim);margin:16px 0 22px}
-    .logo{position:absolute;top:60px;right:84px;width:128px;height:auto} .capa .logo{position:static;width:260px;display:block} .capa .pg{display:none} .capa h1+.traco{margin-top:26px}
+    .traco{width:72px;height:8px;background:var(--lim);margin:14px 0 20px}
+    .logo{position:absolute;top:48px;right:84px;width:128px;height:auto} .capa .logo{position:static;width:260px;display:block} .capa .pg{display:none} .capa h1+.traco{margin-top:26px}
     .pg{position:absolute;right:84px;bottom:30px;font-size:14px;color:var(--mut)} .dark .pg{color:#c3cab0}
     .rod{position:absolute;left:84px;bottom:30px;font-size:14px;color:var(--mut)} .dark .rod{color:#c3cab0}
     .mut{color:var(--mut)} p{font-size:21px;line-height:1.5;margin:0 0 14px}
