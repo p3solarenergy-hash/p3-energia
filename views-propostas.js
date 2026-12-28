@@ -615,7 +615,7 @@
     .card.esc{background:var(--esc);border-color:var(--esc);color:#fff} .card.esc small{color:#d5dac6}
     .lista{list-style:none;padding:0;margin:0} .lista li{font-size:19px;line-height:1.4;padding:10px 0 10px 32px;border-bottom:1px solid var(--lin);position:relative}
     .dark .lista li{border-color:#4d6135} .lista li:before{content:"";position:absolute;left:4px;top:17px;width:14px;height:14px;background:var(--lim)} .lista.x li:before{background:#c0533f} .card.lim .lista li{border-color:#758a22} .card.lim .lista li:before{background:var(--esc)}
-    table{border-collapse:collapse;width:100%;font-size:19px} td,th{padding:9px 16px;text-align:left;border-bottom:1px solid var(--lin)} th{font-size:16px;font-weight:500;color:var(--mut)}
+    table{border-collapse:collapse;width:100%;font-size:19px} td,th{padding:13px 16px;text-align:left;border-bottom:1px solid var(--lin)} th{font-size:16px;font-weight:500;color:var(--mut)}
     td.n,th.n{text-align:right;white-space:nowrap} tr.tot td{font-weight:700;font-size:23px;border-bottom:0;background:var(--esc);color:#fff}
     td small{display:block;font-size:15px;color:var(--mut);margin-top:4px}
     .stat{border-top:4px solid var(--lim);padding:12px 44px 0 0;margin-right:28px} .stat b{font-family:var(--cond);font-size:54px;line-height:1;font-weight:600;display:block;white-space:nowrap} .stat span{font-size:17px;color:#d5dac6}
@@ -762,7 +762,7 @@
         <table style="font-size:16px"><tbody>${itens.map(([a, b, x]) => `<tr><td style="padding:7px 12px"><b>${esc(a)}</b><small style="font-size:13px">${esc(b)}</small></td><td class="n" style="padding:7px 12px">${brl(x)}</td></tr>`).join("") || `<tr><td class="mut">Preencha os valores.</td><td></td></tr>`}
           <tr class="tot"><td style="padding:9px 12px">Valor total</td><td class="n" style="padding:9px 12px">${brl(c.investimento)}</td></tr></tbody></table>
       </div>
-      <h3 style="margin:20px 0 10px;font-size:18px;font-family:Barlow,'Segoe UI',sans-serif;font-weight:600;color:var(--mut)">Formas de pagamento</h3>
+      <h3 style="margin:14px 0 8px;font-size:18px;font-family:Barlow,'Segoe UI',sans-serif;font-weight:600;color:var(--mut)">Formas de pagamento</h3>
       ${cardsPagamento(fp)}
       <p class="nota" style="margin-top:10px">Tempo de execução: <b>${esc(d.prazo)}</b>. Parcelamento sujeito à aprovação.</p>${pe(d)}</section>`);
     pgs.push(contato(d, v, ["Levantamento das cargas essenciais", "Assinatura do contrato", "Aquisição dos equipamentos", "Montagem do quadro de cargas essenciais", "Instalação e comissionamento", "Teste de falta de energia"], "Estamos prontos para garantir a sua energia."));
@@ -811,9 +811,9 @@
     const fp = formasPagamento(p, d, c);
     if (fp.separado) pgs.push(`<section class="slide">${topo("Investimento", "Condições comerciais")}
       <table style="font-size:18px"><tbody>
-        ${itens.map(([a, b, x]) => `<tr><td style="padding:10px 16px"><b>${esc(a)}</b><small>${esc(b)}</small></td><td class="n" style="padding:10px 16px">${brl(x)}</td></tr>`).join("")}
-        <tr class="tot"><td style="padding:11px 16px">Valor total do projeto</td><td class="n" style="padding:11px 16px">${brl(c.investimento)}</td></tr></tbody></table>
-      <h3 style="margin:20px 0 10px;font-size:18px;font-family:Barlow,'Segoe UI',sans-serif;font-weight:600;color:var(--mut)">Formas de pagamento · cada parte separada${fp.mostrarJunto ? " ou o sistema completo" : ""}</h3>
+        ${itens.map(([a, b, x]) => `<tr><td style="padding:6px 16px"><b>${esc(a)}</b><small>${esc(b)}</small></td><td class="n" style="padding:6px 16px">${brl(x)}</td></tr>`).join("")}
+        <tr class="tot"><td style="padding:8px 16px">Valor total do projeto</td><td class="n" style="padding:8px 16px">${brl(c.investimento)}</td></tr></tbody></table>
+      <h3 style="margin:14px 0 8px;font-size:18px;font-family:Barlow,'Segoe UI',sans-serif;font-weight:600;color:var(--mut)">Formas de pagamento · cada parte separada${fp.mostrarJunto ? " ou o sistema completo" : ""}</h3>
       ${cardsPagamento(fp)}
       <p class="nota" style="margin-top:10px">Tempo de execução: <b>${esc(d.prazo)}</b>. ${esc(d.pagamento_obs || "")} Parcelamento sujeito à aprovação.</p>${pe(d)}</section>`);
     else pgs.push(`<section class="slide">${topo("Investimento", "Condições comerciais")}
@@ -849,7 +849,7 @@
     const separado = !!d.pag_separado && grupos.length > 1;
     return { grupos, junto, separado, mostrarJunto: !separado || d.pag_junto !== false };
   }
-  const cardPagamento = (g, destaque) => `<div class="card ${destaque ? "lim" : ""}" style="padding:20px 22px"><small>${esc(g.nome)}${!g.junto ? ` · ${brl(g.valor)}` : ""}</small>
+  const cardPagamento = (g, destaque) => `<div class="card ${destaque ? "lim" : ""}" style="padding:16px 22px"><small>${esc(g.nome)}${!g.junto ? ` · ${brl(g.valor)}` : ""}</small>
     <b class="big" style="font-size:30px;white-space:nowrap">${brl(g.avista)}</b><span ${destaque ? "" : 'class="mut"'} style="font-size:15px">à vista${g.avista < g.valor ? ` · desconto de ${brl(g.valor - g.avista)}` : ""}</span>
     ${g.parcelas.length ? `<div style="margin-top:10px;font-size:18px;line-height:1.55">${g.parcelas.map(x => `ou ${x.q}× <b>${brl(x.valor)}</b>`).join("<br>")}</div>` : ""}</div>`;
   const cardsPagamento = fp => { const cards = [...(fp.separado ? fp.grupos.map(g => cardPagamento(g, false)) : []), ...(fp.mostrarJunto ? [cardPagamento(fp.junto, true)] : [])]; return `<div class="grid" style="grid-template-columns:repeat(${cards.length},1fr);gap:16px">${cards.join("")}</div>`; };
