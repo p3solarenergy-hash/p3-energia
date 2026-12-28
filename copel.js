@@ -29,8 +29,8 @@
   const NUM = /^-?\d{1,3}(\.\d{3})*(,\d+)?$|^-?\d+(,\d+)?$/;
   const isNum = s => NUM.test(String(s || ""));
 
-  // Normaliza número de UC: guarda só dígitos, sem zeros à esquerda (o "000517021303109" e o
-  // "517021303109" são a mesma UC). O número curto ("UC Conces.", ex. 97013994) é outro campo.
+  // Normaliza número de UC: guarda só dígitos, sem zeros à esquerda (o "000123456789012" e o
+  // "123456789012" são a mesma UC). O número curto ("UC Conces.", ex. 12345678) é outro campo.
   const ucKey = s => String(s || "").replace(/\D/g, "").replace(/^0+/, "");
 
   function detect(text) {
@@ -165,7 +165,7 @@
       const L = lines(b);
       const val = key => { const i = L.findIndex(s => new RegExp(`^${key}$`, "i").test(s)); return i >= 0 ? String(L[i + 1] || "").replace(/^:\s*/, "").trim() : ""; };
       const papel = /UC Geradora - expressos/i.test(b) ? "geradora" : /UC Benefici[áa]ria - expressos/i.test(b) ? "beneficiaria" : "";
-      // Demonstrativos antigos vêm só com o nº curto: "geradora UC: UC Conces.: 80043259".
+      // Demonstrativos antigos vêm só com o nº curto: "geradora UC: UC Conces.: 12345678".
       const ger = /Dados originados da geradora UC:\s*(\d*)\s*UC Conces\.:\s*(\d+)/i.exec(b);
       const emit = /Emitido em\s*:\s*(\d{2}\/\d{2}\/\d{4})/i.exec(b);
       const iTP = L.findIndex(s => s === "TP");

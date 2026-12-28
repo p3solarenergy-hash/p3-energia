@@ -1,7 +1,7 @@
 /* Cadastros: usinas, clientes (com as UCs) e donos. Cada um tem a lista e a página com tudo o que é ligado a ele. */
 (function () {
   "use strict";
-  const { api, fmt, esc, $, $$, kpi, badge, opts, statusBadge, modal, confirmar, formData, toast, chart, db, nomeUsina, ucNum, ver, lk, rota, M } = P3;
+  const { api, fmt, esc, $, $$, kpi, badge, opts, modal, confirmar, formData, toast, chart, db, nomeUsina, ucNum, ver, lk, rota, M } = P3;
   const N = P3.num;
 
   // Cadastro novo que falha no meio: se o registro chegou a ser criado, a segunda tentativa altera o mesmo em vez de
@@ -121,12 +121,12 @@
     return { id: null, dados: { usina_id: usinaId, descricao: "Arrendamento do terreno", categoria: "terreno", ...dados, inicio: [mes, inicioOperacao || ""].sort().pop(), ativo: 1 } };
   }
 
-  // Contrato, gestão e situação valem para todo mês sem valor próprio, inclusive os passados: avisa antes de salvar.
+  // Contrato e gestão valem para todo mês sem valor próprio, inclusive os passados: avisa antes de salvar. A situação não:
+  // usina desativada conta até o fim da operação.
   function mudouContrato(u, d) {
     const num = (v, t) => N.valor(v, t), m = [];
     if (num(u.arrendamento_mensal) !== num(d.arrendamento_mensal)) m.push("arrendamento mensal");
     if ((u.gestao_modo || "pct") !== d.gestao_modo || (d.gestao_modo === "valor" ? num(u.gestao_valor) !== num(d.gestao_valor) : num(u.gestao_pct, "medida") !== num(d.gestao_pct, "medida"))) m.push("gestão P3");
-    if ((u.status || "ativa") !== d.status) m.push("situação");
     return m;
   }
 
@@ -138,8 +138,8 @@
     const html = `<div class="grid-form">
       <label class="f">Nome da usina<input name="nome" value="${esc(v.nome || "")}" required></label>
       <label class="f">Dono<select name="dono_id">${opts(D.donos.map(d => [d.id, d.nome]), v.dono_id, "Escolha…")}</select></label>
-      <label class="f">UC geradora (nº longo)<input name="uc_geradora" value="${esc(fmt.uc(v.uc_geradora) || "")}" placeholder="000265822603174"></label>
-      <label class="f">UC geradora (nº curto / conces.)<input name="uc_geradora_conces" value="${esc(v.uc_geradora_conces || "")}" placeholder="80043259"><small>é o que aparece em "Geradora: UC …" nas faturas</small></label>
+      <label class="f">UC geradora (nº longo)<input name="uc_geradora" value="${esc(fmt.uc(v.uc_geradora) || "")}" placeholder="000123456789012"></label>
+      <label class="f">UC geradora (nº curto / conces.)<input name="uc_geradora_conces" value="${esc(v.uc_geradora_conces || "")}" placeholder="12345678"><small>é o que aparece em "Geradora: UC …" nas faturas</small></label>
       <label class="f">Potência (kWp)<input name="potencia_kwp" data-num="medida" inputmode="decimal" value="${esc(N.campo(v.potencia_kwp))}"></label>
       <label class="f">Cidade<input name="cidade" value="${esc(v.cidade || "")}"></label>
       <label class="f">Valor investido (R$)<input name="valor_investido" data-num="dinheiro" inputmode="decimal" value="${esc(N.campo(v.valor_investido))}"></label>
@@ -151,7 +151,7 @@
       <label class="f">Fatura da UC geradora<select name="geradora_paga_por">${opts([["cliente", "Paga pelo cliente (entra no custo dele)"], ["dono", "Paga pelo dono (sai do líquido)"], ["p3", "Paga pela P3"]], v.geradora_paga_por)}</select></label>
       <label class="f">Quem recebe o arrendamento<select name="arrendamento_recebe">${opts([["dono", "Direto o dono"], ["p3", "A P3 (depois repassa ao dono)"], ["dividido", "Dividido: o dono recebe a parte dele e a P3 recebe a gestão direto do cliente"]], v.arrendamento_recebe || "dono")}</select></label>
       <label class="f">Início da operação<input type="month" name="inicio_operacao" value="${esc(v.inicio_operacao || "")}"><small>a partir daqui o arrendamento contratual entra todo mês</small></label>
-      <label class="f">Fim da operação<input type="month" name="fim_operacao" value="${esc(v.fim_operacao || "")}"></label>
+      <label class="f">Fim da operação<input type="month" name="fim_operacao" value="${esc(v.fim_operacao || "")}"><small>último mês que conta; obrigatório para deixar inativa</small></label>
       <label class="f">Situação<select name="status">${opts([["ativa", "Ativa"], ["inativa", "Inativa"]], v.status)}</select></label>
       <label class="f wide">Observação<textarea name="obs">${esc(v.obs || "")}</textarea></label></div>
       <hr class="sep"><b style="font-size:13px">Arrendamento do terreno</b><p class="muted" style="font-size:12.5px;margin:2px 0 8px">Vira um custo fixo: aparece como previsão no Financeiro e entra nos custos do dono no Fechamento todo mês. Deixe em branco se não houver; apagar o valor encerra o custo a partir deste mês, sem mexer nos meses passados.</p>
@@ -164,6 +164,7 @@
     let id = u && u.id; // usina nova: guarda o id criado, para "Salvar" de novo não criar outra
     const r = await modal(u ? `Editar ${u.nome}` : "Nova usina", html, { wide: true, onSave: async bg => {
       const d = formData(bg), t = lerTerreno(bg);
+      if (d.status === "inativa" && !d.fim_operacao) throw new Error("Para deixar inativa, informe o fim da operação: os meses até ele continuam como estão.");
       const mudou = u ? mudouContrato(u, d) : [];
       if (mudou.length && !await confirmar("Vale também para o passado", `Você mudou: <b>${esc(mudou.join(", "))}</b>. A mudança vale também para meses passados sem valor próprio. O mês que já tem o valor lançado no Fechamento não muda.`, "Salvar assim mesmo")) return false;
       const nova = !id;
@@ -198,7 +199,7 @@
     const chave = chaveFechar(fim, c => c.usina_ids.includes(id));
     const desde = hist.length ? `desde ${fmt.mes(hist[0].competencia)}` : "";
     const VISIVEIS = 24, linhas = hist.slice().reverse();
-    const linhaMes = r => `<tr class="clickable" data-go="${esc(rota("fechar", r.competencia, chave))}"><td><b>${lk(rota("fechar", r.competencia, chave), fmt.mes(r.competencia), "Abrir o fechamento do mês")}</b>${r.avisos.length ? `<small class="neg">${esc(r.avisos.join(" "))}</small>` : ""}</td><td class="n">${fmt.brl(r.arrendamento)}</td><td class="n">${fmt.brl(r.gestao)}</td><td class="n">${r.custosDono ? `<a class="lk" href="${esc(rota("financeiro", "custos", r.competencia, id))}" title="${esc(r.custos.map(c => `${c.descricao}: ${fmt.brl(c.valor)}`).join(" · "))}">${fmt.brl(r.custosDono)}</a>` : "—"}</td><td class="n">${r.valorGeradora ? `<a class="lk" href="${esc(rota("faturas", "lista", r.competencia, id))}" title="Ver as faturas do mês">${fmt.brl(r.valorGeradora)}</a>` : "—"}</td><td class="n"><b>${fmt.brl(r.liquidoDono)}</b></td><td class="n">${r.geracaoKwh ? lk(rota("energia", id, r.competencia), fmt.kwh(r.geracaoKwh), "Ver a energia do mês") : "—"}</td><td class="n">${r.kwhCompensado ? lk(rota("energia", id, r.competencia), fmt.kwh(r.kwhCompensado), "Ver a energia do mês") : "—"}</td><td class="n ${cor(r.economiaClientes)}">${fmt.brl(r.economiaClientes)}</td><td>${statusBadge(r.status)}</td></tr>`;
+    const linhaMes = r => `<tr class="clickable" data-go="${esc(rota("fechar", r.competencia, chave))}"><td><b>${lk(rota("fechar", r.competencia, chave), fmt.mes(r.competencia), "Abrir o fechamento do mês")}</b>${r.avisos.length ? `<small class="neg">${esc(r.avisos.join(" "))}</small>` : ""}</td><td class="n">${fmt.brl(r.arrendamento)}</td><td class="n">${fmt.brl(r.gestao)}</td><td class="n">${r.custosDono ? `<a class="lk" href="${esc(rota("financeiro", "custos", r.competencia, id))}" title="${esc(r.custos.map(c => `${c.descricao}: ${fmt.brl(c.valor)}`).join(" · "))}">${fmt.brl(r.custosDono)}</a>` : "—"}</td><td class="n">${r.valorGeradora ? `<a class="lk" href="${esc(rota("faturas", "lista", r.competencia, id))}" title="Ver as faturas do mês">${fmt.brl(r.valorGeradora)}</a>` : "—"}</td><td class="n"><b>${fmt.brl(r.liquidoDono)}</b></td><td class="n">${r.geracaoKwh ? lk(rota("energia", id, r.competencia), fmt.kwh(r.geracaoKwh), "Ver a energia do mês") : "—"}</td><td class="n">${r.kwhCompensado ? lk(rota("energia", id, r.competencia), fmt.kwh(r.kwhCompensado), "Ver a energia do mês") : "—"}</td><td class="n ${cor(r.economiaClientes)}">${fmt.brl(r.economiaClientes)}</td><td>${P3.situacaoHtml(r.competencia, id, r.status)}</td></tr>`;
     main.innerHTML = `
       <div class="head"><div><p class="kicker"><a href="#/usinas">Usinas</a> ›</p><h1>${esc(u.nome)}</h1><p>${ver.dono(u.dono_id)} · UC geradora ${geradora.length ? ver.uc(geradora[0].id) : esc(fmt.uc(u.uc_geradora) || u.uc_geradora_conces || "—")} · contrato ${Number(u.arrendamento_mensal) ? `${fmt.brl(u.arrendamento_mensal)}/mês` : "sem valor fixo (lançado no mês)"} · gestão ${u.gestao_modo === "valor" ? fmt.brl(u.gestao_valor) : fmt.pctN(u.gestao_pct)}</p></div>
         <div class="actions"><a class="btn primary" href="${esc(rota("fechar", fim, chave))}">Fechar ${esc(fmt.mes(fim))}</a>${u.dono_id ? `<a class="btn" href="${esc(rota("relatorios", "dono", u.dono_id))}">Extrato do dono</a>` : ""}<button class="btn" id="ed">Editar</button><button class="btn ghost danger" id="ex">Excluir</button></div></div>
@@ -391,13 +392,13 @@
     const nFat = u ? D.faturas.filter(f => f.uc_id === u.id).length : 0;
     const atalhos = u ? [u.cliente_id && ver.cliente(u.cliente_id), u.usina_geradora_id && ver.usina(u.usina_geradora_id, `Geradora da ${nomeUsina(u.usina_geradora_id)}`), ...vincs.map(x => ver.usina(x.usina_id)), nFat && `<a class="lk" href="#/faturas/lista//${encodeURIComponent(u.id)}">${nFat} fatura(s)</a>`].filter(Boolean) : [];
     const html = `${atalhos.length ? `<p class="sub" style="margin:0 0 12px">Ir para: ${atalhos.join(" · ")}</p>` : ""}<div class="grid-form">
-      <label class="f">Nº da UC (longo)<input name="numero" value="${esc(fmt.uc(v.numero) || "")}" placeholder="000517021303109"></label>
-      <label class="f">Nº curto (UC Conces.)<input name="numero_conces" value="${esc(v.numero_conces || "")}" placeholder="97013994"></label>
+      <label class="f">Nº da UC (longo)<input name="numero" value="${esc(fmt.uc(v.numero) || "")}" placeholder="000123456789012"></label>
+      <label class="f">Nº curto (UC Conces.)<input name="numero_conces" value="${esc(v.numero_conces || "")}" placeholder="12345678"></label>
       <label class="f">Cliente<select name="cliente_id">${opts(D.clientes.map(c => [c.id, c.nome]), v.cliente_id, "Escolha…")}</select></label>
       <label class="f">Apelido<input name="descricao" value="${esc(v.descricao || "")}" placeholder="Ex.: Área comum"></label>
       <label class="f wide">Endereço<input name="endereco" value="${esc(v.endereco || "")}"></label>
       <label class="f">Defasagem (meses)<input name="defasagem" inputmode="numeric" value="${esc(v.defasagem ?? 0)}"><small>0 = a fatura entra no mês da referência; 1 = entra no mês seguinte</small></label>
-      <label class="f">Situação<select name="ativa">${opts([["1", "Ativa"], ["0", "Inativa"]], String(v.ativa ?? 1))}</select></label></div>
+      <label class="f">Situação<select name="ativa">${opts([["1", "Ativa"], ["0", "Inativa"]], String(v.ativa ?? 1))}</select><small>inativa: os meses que já têm fatura não mudam</small></label></div>
       <hr class="sep"><b style="font-size:13px">Acesso à Copel</b><p class="muted" style="font-size:12.5px;margin:2px 0 8px">Os dados que a Copel pede para entrar na conta desta UC. A senha não fica aqui: guarde no gerenciador de senhas do navegador.</p>
       <div class="grid-form">
       <label class="f">Titular na Copel<input name="titular" value="${esc(v.titular || "")}" placeholder="${esc(titularFatura(v.id) || "Como está na fatura")}"></label>
@@ -493,7 +494,7 @@
       ${secao("Repasse mês a mês", "Clique na linha para abrir o fechamento do mês.", "", `<div class="table-wrap"><table><thead><tr><th>Mês</th><th>Usina</th><th class="n">Arrendamento</th><th class="n">Gestão P3</th><th>Custos do dono</th><th class="n">Líquido</th><th>Situação</th><th></th></tr></thead><tbody>
         ${meses.slice().reverse().flatMap(r => r.us.map((x, i) => `<tr class="clickable" data-go="${esc(rota("fechar", r.competencia, chaves.get(x.usina_id)))}"><td>${i ? "" : `<b>${lk(rota("fechar", r.competencia, chaves.get(x.usina_id)), fmt.mes(r.competencia), "Abrir o fechamento do mês")}</b>`}</td><td>${ver.usina(x.usina_id)}</td><td class="n">${fmt.brl(x.arrendamento)}</td><td class="n">${fmt.brl(x.gestao)}</td>
           <td>${[...x.custos.map(k => [k.descricao, k.valor]), ...(x.geradoraDono ? [["Fatura da UC geradora", x.geradoraDono]] : [])].map(([t, v]) => `<div style="display:flex;justify-content:space-between;gap:12px"><span>${esc(t)}</span><span style="white-space:nowrap">${fmt.brl(v)}</span></div>`).join("") || "—"}</td>
-          <td class="n"><b>${fmt.brl(x.liquidoDono)}</b></td><td>${statusBadge(x.status)}</td><td class="right">${i ? "" : `<a class="btn ghost sm" href="${esc(extrato(r.competencia))}">Extrato</a>`}</td></tr>`)).join("") || `<tr><td colspan="8" class="empty">Sem movimento nos últimos 12 meses.</td></tr>`}</tbody></table></div>`)}
+          <td class="n"><b>${fmt.brl(x.liquidoDono)}</b></td><td>${P3.situacaoHtml(r.competencia, x.usina_id, x.status)}</td><td class="right">${i ? "" : `<a class="btn ghost sm" href="${esc(extrato(r.competencia))}">Extrato</a>`}</td></tr>`)).join("") || `<tr><td colspan="8" class="empty">Sem movimento nos últimos 12 meses.</td></tr>`}</tbody></table></div>`)}
       ${lotes.length ? secao("Créditos arrendados", "", "", `<div class="card">${lotes.map(l => `<p style="margin:0 0 6px">${lk(rota("creditos", l.id), l.nome || "Lote", "Abrir o lote")} · ${fmt.kwh(l.kwh_transferidos)}</p>`).join("")}</div>`) : ""}
       ${secao("Notas e boletos", "NFs do dono e cobranças que geram repasse para ele.", `<a class="btn" href="#/notas">Abrir NFs e cobranças</a>`, tabelaNotas(notas.slice(0, 12), "dono"))}
       <div class="section" id="relCad"><span class="muted">Carregando tarefas e propostas…</span></div>`;

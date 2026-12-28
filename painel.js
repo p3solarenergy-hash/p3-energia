@@ -22,7 +22,7 @@
   }
   if (typeof module === "object" && module.exports) { module.exports = { distribuir, somaDias }; return; }
 
-  const P3 = raiz.P3, { api, fmt, esc, $, $$, kpi, badge, statusBadge, chart, db, nomeCliente, ver, rota, M } = P3;
+  const P3 = raiz.P3, { api, fmt, esc, $, $$, kpi, badge, chart, db, nomeCliente, ver, rota, M } = P3;
   // Mês escolhido: vale para o Painel e a Auditoria ao mesmo tempo.
   const ui = P3.state.mes;
   let diaAberto = null, tudoAberto = false;
@@ -118,7 +118,7 @@
     const D = db(), comp = ui.comp || P3.mesPadrao(), m = P3.calcMes(comp), T = m.totais;
     const hist = P3.ultimosMeses(comp, 12).map(c => P3.calcMes(c));
     const conf = P3.state.conferencia || { resumo: { erro: 0, atencao: 0 }, achados: [] };
-    const opera = us => us && us.inicio_operacao && comp >= us.inicio_operacao && (!us.fim_operacao || comp <= us.fim_operacao) && us.status !== "inativa";
+    const opera = us => us && us.inicio_operacao && comp >= us.inicio_operacao && (!us.fim_operacao || comp <= us.fim_operacao) && !M.desativada(us, comp);
     const ucsAtivas = D.ucs.filter(u => !u.usina_geradora_id && u.ativa !== 0 && D.vinculos.some(v => v.uc_id === u.id && opera(D.by.usinas.get(v.usina_id))));
     const comFatura = new Set(D.faturas.filter(f => f.competencia === comp).map(f => f.uc_id));
     const faltam = ucsAtivas.filter(u => !comFatura.has(u.id));
@@ -145,7 +145,7 @@
         <div class="table-wrap"><table><thead><tr><th>Usina</th><th>Dono</th><th class="n">Arrendamento</th><th class="n">Gestão P3</th><th class="n">Líquido do dono</th><th class="n">Faturas</th><th class="n">Energia entregue</th><th class="n">Economia</th><th>Situação</th></tr></thead>
         <tbody>${m.usinas.map(u => `<tr class="clickable" data-go="${rota("usinas", u.usina_id)}"><td><b>${ver.usina(u.usina_id)}</b>${u.avisos.length ? `<small class="neg">${esc(u.avisos[0])}</small>` : ""}</td><td>${ver.dono(u.dono_id)}</td>
           <td class="n">${fmt.brl(u.arrendamento)}</td><td class="n">${fmt.brl(u.gestao)}</td><td class="n"><b>${fmt.brl(u.liquidoDono)}</b></td>
-          <td class="n">${u.ucs.filter(x => x.temFatura).length}/${u.ucs.length}</td><td class="n">${fmt.kwh(u.kwhCompensado)}</td><td class="n ${u.economiaClientes >= 0 ? "pos" : "neg"}">${u.ucs.some(x => x.temFatura) ? fmt.brl(u.economiaClientes) : "—"}</td><td>${statusBadge(u.status)}</td></tr>`).join("") || `<tr><td colspan="9" class="muted">Sem movimento neste mês.</td></tr>`}</tbody>
+          <td class="n">${u.ucs.filter(x => x.temFatura).length}/${u.ucs.length}</td><td class="n">${fmt.kwh(u.kwhCompensado)}</td><td class="n ${u.economiaClientes >= 0 ? "pos" : "neg"}">${u.ucs.some(x => x.temFatura) ? fmt.brl(u.economiaClientes) : "—"}</td><td>${P3.situacaoHtml(comp, u.usina_id, u.status)}</td></tr>`).join("") || `<tr><td colspan="9" class="muted">Sem movimento neste mês.</td></tr>`}</tbody>
         <tfoot><tr><td colspan="2">Total</td><td class="n">${fmt.brl(T.arrendamento)}</td><td class="n">${fmt.brl(T.gestao)}</td><td class="n">${fmt.brl(T.liquidoDonos)}</td><td class="n">${T.faturas}</td><td class="n">${fmt.kwh(T.compensadoKwh)}</td><td class="n">${fmt.brl(m.usinas.reduce((s, u) => s + u.economiaClientes, 0))}</td><td></td></tr></tfoot></table></div></div>
       <div class="section"><div class="section-head"><h2>Por cliente</h2></div>
         <div class="table-wrap"><table><thead><tr><th>Cliente</th><th class="n">UCs</th><th class="n">Copel sem usina</th><th class="n">Copel com usina</th><th class="n">Arrendamento</th><th class="n">Total pago</th><th class="n">Economia</th><th></th></tr></thead>

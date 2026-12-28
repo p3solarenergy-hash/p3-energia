@@ -11,7 +11,9 @@
       sem usina      = total + créditos da usina (itens "ENERGIA INJ" negativos)
     Usina no mês
       arrendamento   = valor do mês (Fechamento) ou o contratual, a partir do início da operação
-      gestão P3      = % do arrendamento ou valor fixo (o do mês prevalece sobre o da usina)
+      gestão P3      = % do arrendamento ou valor fixo (o do mês prevalece sobre o da usina); o valor fixo do cadastro
+                       não é cobrado em mês sem operação (fora do período, ou arrendamento lançado como 0)
+      desativadas    = usina conta até o fim da operação; UC desativada continua nos meses em que tem fatura
       fatura geradora= faturas da UC geradora da usina no mês; quem paga: cliente, dono ou P3
       líquido dono   = arrendamento − gestão P3 − custos do dono − geradora (se paga pelo dono)
     Rateio do arrendamento entre as UCs da usina
@@ -64,16 +66,21 @@
     return floor.map(c => c / 100);
   }
 
+  // Usina desativada: até o "fim da operação" os meses continuam como estavam; sem essa data, sai de todos.
+  const desativada = (usina, comp) => usina.status === "inativa" && !(usina.fim_operacao && comp <= usina.fim_operacao);
+
   function arrendamentoDoMes(usina, um, comp) {
     if (um && um.arrendamento != null && um.arrendamento !== "") return { valor: r2(um.arrendamento), origem: "mes" };
-    const ativa = usina.status !== "inativa" && usina.inicio_operacao && comp >= usina.inicio_operacao && (!usina.fim_operacao || comp <= usina.fim_operacao);
+    const ativa = !desativada(usina, comp) && usina.inicio_operacao && comp >= usina.inicio_operacao && (!usina.fim_operacao || comp <= usina.fim_operacao);
     return ativa ? { valor: r2(usina.arrendamento_mensal), origem: "contrato" } : { valor: 0, origem: "fora" };
   }
 
-  function gestaoDoMes(usina, um, arrendamento) {
+  // "semOperacao": fora do período ou arrendamento do mês lançado como 0. O valor fixo do cadastro não é cobrado; um
+  // valor digitado para aquele mês, sim. Contrato de arrendamento 0 em operação continua pagando a gestão.
+  function gestaoDoMes(usina, um, arrendamento, semOperacao) {
     const modo = (um && um.gestao_modo) || usina.gestao_modo || "pct";
     if (modo === "valor") {
-      const v = um && um.gestao_valor != null && um.gestao_valor !== "" ? um.gestao_valor : usina.gestao_valor;
+      const v = um && um.gestao_valor != null && um.gestao_valor !== "" ? um.gestao_valor : semOperacao ? 0 : usina.gestao_valor;
       return { valor: r2(v), modo, pct: arrendamento ? n(v) / arrendamento * 100 : 0 };
     }
     const pct = um && um.gestao_pct != null && um.gestao_pct !== "" ? n(um.gestao_pct) : n(usina.gestao_pct);
@@ -131,19 +138,23 @@
       .map(c => ({ descricao: c.descricao || "Custo", valor: r2(c.valor), origem: c._o }));
   }
 
-  // Custo da NF que a P3 emite ao cliente e depois repassa ao dono (ex.: Prisma, 6%): sai do líquido do dono.
+  // Custo da NF que a P3 emite ao cliente e depois repassa ao dono (ex.: Delta, 6%): sai do líquido do dono.
   // Usa a NF lançada no mês; sem ela, projeta pela regra sobre o arrendamento do mês.
-  const daUsina = (x, usinaId) => {
-    const ids = Array.isArray(x.usina_ids) && x.usina_ids.length ? x.usina_ids : [x.usina_id];
-    return ids.length === 1 && ids[0] === usinaId;
-  };
-  function custoNf(db, usinaId, comp, arrendamento) {
+  // NF de duas ou mais usinas: o imposto se divide na proporção do arrendamento de cada uma no mês da nota.
+  const usinasDe = x => Array.isArray(x.usina_ids) && x.usina_ids.length ? x.usina_ids : [x.usina_id];
+  const daUsina = (x, usinaId) => usinasDe(x).includes(usinaId);
+  function parteDaNf(ix, x, usinaId, comp, total) {
+    const ids = usinasDe(x); if (ids.length === 1) return r2(total);
+    const pesos = ids.map(id => { const u = ix.usinas.get(id); return u ? arrendamentoDoMes(u, ix.um.get(`${id}|${comp}`), comp).valor : 0; });
+    return splitCents(total, pesos)[ids.indexOf(usinaId)];
+  }
+  function custoNf(db, usinaId, comp, arrendamento, ix) {
     // Quando o dono recebe o arrendamento (ou o cliente paga a gestão direto à P3, "dividido"), a NF da P3 é só da
     // gestão: o imposto é da P3, não sai do dono.
     const us = (db.usinas || []).find(u => u.id === usinaId);
     if (us && ["dono", "dividido"].includes(us.arrendamento_recebe)) return [];
     const nf = (db.notasFiscais || []).filter(x => x.competencia === comp && x.emitente === "p3" && x.tipo !== "boleto" && n(x.custo_pct) > 0 && x.repasse_valor != null && x.status !== "cancelada" && daUsina(x, usinaId));
-    if (nf.length) return nf.map(x => ({ descricao: `Imposto da NF da P3 (${n(x.custo_pct)}%)`, valor: r2(n(x.valor) * n(x.custo_pct) / 100), origem: "nf" }));
+    if (nf.length) return nf.map(x => ({ descricao: `Imposto da NF da P3 (${n(x.custo_pct)}%)`, valor: parteDaNf(ix, x, usinaId, x.referencia || comp, n(x.valor) * n(x.custo_pct) / 100), origem: "nf" }));
     if (!(arrendamento > 0)) return [];
     return (db.nfRegras || []).filter(r => r.ativo !== 0 && r.emitente === "p3" && r.tipo !== "boleto" && Number(r.repasse) === 1 && n(r.custo_pct) > 0 && daUsina(r, usinaId))
       .map(r => ({ descricao: `Imposto da NF da P3 (${n(r.custo_pct)}%)`, valor: r2(arrendamento * n(r.custo_pct) / 100), origem: "nf-previsto" }));
@@ -194,7 +205,7 @@
     for (const usina of ix.usinas.values()) {
       const um = ix.um.get(`${usina.id}|${comp}`) || null;
       const arr = arrendamentoDoMes(usina, um, comp);
-      const vincs = (ix.vincPorUsina.get(usina.id) || []).filter(v => { const uc = ix.ucs.get(v.uc_id); return uc && uc.ativa !== 0; });
+      const vincs = (ix.vincPorUsina.get(usina.id) || []).filter(v => { const uc = ix.ucs.get(v.uc_id); return uc && (uc.ativa !== 0 || fatPorUc.has(v.uc_id)); });
       const geradoras = [...ix.ucs.values()].filter(u => u.usina_geradora_id === usina.id);
       const fatGer = geradoras.flatMap(u => fatPorUc.get(u.id) || []);
       const valorGeradora = somaF(fatGer, "total");
@@ -226,10 +237,10 @@
         p.row.partes.push({ usina_id: usina.id, pct: p.pct * 100, kwh: p.kwh, creditos: p.creditos, arrendamento: p.arrendamento, geradora: p.geradora });
       });
       const naoAtribuido = r2(arr.valor - arrAtribuido);
-      const gest = gestaoDoMes(usina, um, arr.valor);
+      const gest = gestaoDoMes(usina, um, arr.valor, arr.origem === "fora" || (arr.origem === "mes" && !arr.valor));
       // Custos do dono: os escritos no Fechamento mais os do Financeiro que ainda não estão lá (mesma descrição não repete).
       const proprios = (um && Array.isArray(um.custos) ? um.custos : []).map(c => ({ descricao: c.descricao || "Custo", valor: r2(c.valor), origem: "fechamento" }));
-      const nfCustos = proprios.some(p => /imposto|\bnf\b|nota fiscal/i.test(p.descricao)) ? [] : custoNf(db, usina.id, comp, arr.valor);
+      const nfCustos = proprios.some(p => /imposto|\bnf\b|nota fiscal/i.test(p.descricao)) ? [] : custoNf(db, usina.id, comp, arr.valor, ix);
       const custos = proprios.concat(custosDoFinanceiro(db, usina.id, comp).filter(c => !proprios.some(p => norm(p.descricao) === norm(c.descricao))), nfCustos);
       const custoNfMes = r2(nfCustos.reduce((s, c) => s + c.valor, 0));
       const custosDono = r2(custos.reduce((s, c) => s + c.valor, 0));
@@ -311,5 +322,5 @@
     return all[0] || null;
   }
 
-  return { calcMes, calcPeriodo, index, splitCents, addMonths, monthRange, monthLabel, monthLong, primeiraCompetencia, r2, mesmoCusto, fixoNoMes, arcaDono };
+  return { calcMes, calcPeriodo, index, splitCents, addMonths, monthRange, monthLabel, monthLong, primeiraCompetencia, r2, mesmoCusto, fixoNoMes, arcaDono, desativada };
 });
