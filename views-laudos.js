@@ -1,7 +1,7 @@
 // Relatórios técnicos da P3 Energy, no mesmo visual das propostas:
-//  • Manutenção / correção (modelo Tutida): seções numeradas com o que foi feito, observação técnica e recomendação,
+//  • Manutenção / correção: seções numeradas com o que foi feito, observação técnica e recomendação,
 //    conclusão e fotos com legenda.
-//  • Economia e payback (modelo Juntas Santa Cruz): por unidade, geração, consumo instantâneo, energia abatida
+//  • Economia e payback: por unidade, geração, consumo instantâneo, energia abatida
 //    (fora de ponta / ponta), exportada ou recebida e fatura; economia pelas tarifas; consolidado do grupo e payback.
 (function () {
   "use strict";

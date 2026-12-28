@@ -7,25 +7,9 @@
   const { esc, $, $$, fmt, api, toast, kpi, badge, modal, db, nomeCliente, ver, rota, lk } = window.P3;
   const FC = window.P3_FECH_CARDS, L = window.P3_LINHA, F = window.P3_FECHAR, extra = F.dados;
 
-  // Contatos de cobrança (cópia de whatsapp-ponte/contatos-cobranca.json sem os ids do WhatsApp; nada de telefone aqui).
-  const CONTATOS = [
-    { nome: "Mariana Dequech", cliente_id: "c_norton" },
-    { nome: "Elaine Prisma", cliente_id: "c_prisma" },
-    { nome: "Prisma", cliente_id: "c_prisma" },
-    { nome: "Gustavo - Financeiro Prisma", cliente_id: "c_prisma" },
-    { nome: "Marcela Prisma", cliente_id: "c_prisma" },
-    { nome: "João (Posto Malassise/R.K)", cliente_id: "c_stareast" },
-    { nome: "Neto Malassise", cliente_id: "c_stareast" },
-    { nome: "Manoel Cruz Malassise Neto", cliente_id: "c_stareast" },
-    { nome: "Grupo Torre Valência", cliente_id: "c_torrevalencia" },
-    { nome: "Ronnie Muller", dono_id: "d_ots" },
-    { nome: "Thiago Miksza", dono_id: "d_miksza" },
-    { nome: "Rodney Meditrônica", dono_id: "do_rodney" }
-  ];
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
   const TIPO = { pagamento: "comprovante de pagamento", repasse: "comprovante de repasse", relatorio: "relatório", nf: "NF", boleto: "boleto", documento: "documento" };
   const ui = { cli: "" };
-  extra.contatos = CONTATOS;
 
   // Datas sempre no fuso de Brasília (o aviso chega em UTC: 23:30 do dia 30 é dia 30, não dia 1º).
   const diaBr = d => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(d);
@@ -150,7 +134,7 @@
     }
     if (p.manual) {
       await api("fechamento_marcas", { method: "POST", body: { chave: c.chave, competencia: mes, passo: "repasse", feito_em: dia, valor: c.valores.repasse } });
-      return "Repasse marcado.";
+      return "Repasse marcado." + await window.P3.notas.quitarDoCard(c, mes, dia);
     }
     const nota = FC.notasDeRepasse(c).find(x => x.repasse_status !== "pago");
     if (!nota) throw new Error("Lance o boleto/NF deste mês primeiro (o repasse é marcado na nota).");

@@ -322,7 +322,7 @@
         ${naEng ? `<a class="btn sm" href="${window.P3.rota("engenharia", o.id)}">Fase, Copel e demandas</a>` : ""}<a class="btn sm" href="${window.P3.rota("comprovante", o.id)}">Lançar comprovante</a><button type="button" class="btn sm" id="obAgendar">Agendar</button>${/^https?:\/\//i.test(o.drive_url || "") ? `<a class="btn sm" href="${esc(o.drive_url)}" target="_blank" rel="noopener">Pasta no Drive</a>` : ""}<span id="obProposta"></span></p>
       <div id="obTarefas" style="margin:0 0 12px"></div>` : ""}
       <div class="grid-form" id="obDados">
-        ${campo("nome", "Obra", 'placeholder="Ex.: João Sampaio" autocomplete="off"', "wide")}
+        ${campo("nome", "Obra", 'placeholder="Ex.: Casa do João" autocomplete="off"', "wide")}
         <label class="f">Contratante<select name="contratante">${opts(Object.entries(CONTRATANTE), o.contratante || "uby")}</select></label>
         <label class="f">Tipo<input name="tipo" list="obTipos" value="${esc(o.tipo || "")}" placeholder="Ex.: Carregador EV residencial"><datalist id="obTipos">${TIPOS.map(t => `<option value="${esc(t)}">`).join("")}</datalist></label>
         <label class="f">Situação<select name="status">${opts(Object.entries(STATUS).map(([k, [l]]) => [k, l]), o.status || "concluida")}</select></label>

@@ -1,7 +1,7 @@
 // Engenharia: obras em andamento e demandas entre o comercial (Eduardo, Rafael) e a engenharia (Alan).
 // Usado na gestão (rota #/engenharia) e na página engenharia.html (login de engenharia).
 // Tudo passa pelas funções eng_* do banco: a engenharia não vê venda, custo, margem nem lançamentos.
-// Regra das demandas: quem recebe marca "em andamento" e "entregue"; só quem pediu aceita (conclui) ou reabre.
+// Regra das demandas: quem recebe marca "em andamento" e "entregue"; quem pediu ou qualquer administrador aceita (conclui) ou reabre.
 (function () {
   "use strict";
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -171,7 +171,7 @@
       const abertas = P.demandas.filter(d => d.status !== "concluida");
       const andamento = P.obras.filter(o => o.status === "andamento");
       const minhas = abertas.filter(d => d.responsavel === P.eu && d.status !== "entregue").length;
-      const aceite = abertas.filter(d => d.status === "entregue" && d.solicitante === P.eu).length;
+      const aceite = abertas.filter(d => d.status === "entregue" && (P.admin || d.solicitante === P.eu)).length;
       const coluna = (titulo, sub, lista) => `<div class="eg-col"><header><b>${titulo}</b><small>${sub}</small></header>${lista.length ? lista.map(cartao).join("") : `<p class="eg-vazio">Nada aqui.</p>`}</div>`;
       raiz.innerHTML = `<div class="eg">
         <div class="eg-kpis">
@@ -179,9 +179,9 @@
           <div class="eg-kpi"><small>Demandas abertas</small><b>${abertas.length}</b></div>
           <div class="eg-kpi ${abertas.some(atrasada) ? "bad" : ""}"><small>Atrasadas</small><b>${abertas.filter(atrasada).length}</b></div>
           <div class="eg-kpi"><small>Comigo (${esc(P.eu)})</small><b>${minhas}</b></div>
-          <div class="eg-kpi ${aceite ? "warn" : ""}"><small>Esperando meu aceite</small><b>${aceite}</b></div>
+          <div class="eg-kpi ${aceite ? "warn" : ""}"><small>Para eu aceitar</small><b>${aceite}</b></div>
         </div>
-        <h2>Demandas</h2><p class="eg-sub">Quem recebe marca "Comecei" e "Entregar". Só quem pediu aceita a entrega ou reabre.</p>
+        <h2>Demandas</h2><p class="eg-sub">Quem recebe marca "Comecei" e "Entregar". Quem pediu, ou qualquer administrador, aceita a entrega ou reabre.</p>
         <div class="eg-bar"><button class="eg-btn" data-nova>+ Nova demanda</button>
           <select id="egObra" aria-label="Filtrar por obra" class="eg-btn sec"><option value="">Todas as obras</option>${P.obras.map(o => `<option value="${esc(o.id)}"${ui.obra === o.id ? " selected" : ""}>${esc(o.nome)}</option>`).join("")}</select>
           <label style="font-size:13px"><input type="checkbox" id="egConc" ${ui.concluidas ? "checked" : ""}> mostrar concluídas</label></div>

@@ -102,12 +102,12 @@ test("semana: item de os dois não tem marca; conflito avisado", () => {
 
 test("mes: dezembro/2026 tem 31 dias clicáveis e mostra os marcos", () => {
   const html = T.mes([
-    it({ id: "fechamento:p:2026-12-05", fonte: "fechamento", titulo: "Fechamento Prisma: relatório", dia: "2026-12-05", tipo: "prazo", link: { rota: "fechar" } }),
+    it({ id: "fechamento:p:2026-12-05", fonte: "fechamento", titulo: "Fechamento Delta: relatório", dia: "2026-12-05", tipo: "prazo", link: { rota: "fechar" } }),
     it({ id: "tarefa:1", titulo: "Visita", dia: "2026-12-08", hora: "10:00" }),
   ], ctx({ visao: "mes" }));
   assert.equal(conta(html, /data-ag-dia="/g), 31);
   assert.match(html, /data-ag-dia="2026-12-01"/); assert.match(html, /data-ag-dia="2026-12-31"/);
-  assert.match(html, /Fechamento Prisma/);
+  assert.match(html, /Fechamento Delta/);
   assert.match(html, /ag-calor-1/);
 });
 

@@ -18,41 +18,41 @@ test("tarefa: prazo, compromisso, feito, quem e link", () => {
 
 test("evento do WhatsApp: compromisso, removido some, link do grupo", () => {
   const r = A.montar({ eventos: [
-    { id: "e1", titulo: "Reunião Prisma", dia: "2026-12-15", hora: "09:00", duracao_min: 30, responsavel: null, status: "aberto", grupo_jid: "g1@g.us" },
+    { id: "e1", titulo: "Reunião Delta", dia: "2026-12-15", hora: "09:00", duracao_min: 30, responsavel: null, status: "aberto", grupo_jid: "g1@g.us" },
     { id: "e2", titulo: "Cancelado", dia: "2026-12-15", hora: "10:00", duracao_min: null, responsavel: "Eduardo", status: "removido", grupo_jid: "g1@g.us" },
     { id: "e3", titulo: "Feito", dia: "2026-12-15", hora: "11:00", duracao_min: null, responsavel: "Eduardo", status: "feito", grupo_jid: "g2@g.us" },
   ] });
   assert.equal(r.length, 2);
-  assert.deepEqual(r[0], { id: "whatsapp:e1", fonte: "whatsapp", titulo: "Reunião Prisma", dia: "2026-12-15", ateDia: null, hora: "09:00", duracao: 30, quem: null, tipo: "compromisso", feito: false, link: { rota: "cerebro", partes: ["grupo", "g1@g.us"] } });
+  assert.deepEqual(r[0], { id: "whatsapp:e1", fonte: "whatsapp", titulo: "Reunião Delta", dia: "2026-12-15", ateDia: null, hora: "09:00", duracao: 30, quem: null, tipo: "compromisso", feito: false, link: { rota: "cerebro", partes: ["grupo", "g1@g.us"] } });
   assert.equal(r[1].feito, true);
 });
 
 test("contas: parcela, receber e pagar, com valor em reais", () => {
   const r = A.montar({ contas: [
-    { id: "c1", descricao: "Serviço Norton", valor: 4200, vencimento: "2026-12-20", status: "aberto", tipo: "receber", grupo: "gr1", parcela: 2 },
+    { id: "c1", descricao: "Serviço Norte", valor: 4200, vencimento: "2026-12-20", status: "aberto", tipo: "receber", grupo: "gr1", parcela: 2 },
     { id: "c2", descricao: "Cliente X", valor: 1500.5, vencimento: "2026-12-21", status: "pago", tipo: "receber", grupo: null, parcela: null },
     { id: "c3", descricao: "Aluguel", valor: 980, vencimento: "2026-12-22", status: "aberto", tipo: "pagar", grupo: null, parcela: null },
     { id: "c4", descricao: "Sem tipo", valor: 10, vencimento: "2026-12-22", status: "aberto", tipo: null },
     { id: "c5", descricao: "Sem data", valor: 10, vencimento: null, status: "aberto", tipo: "pagar" },
   ] });
   assert.equal(r.length, 4);
-  assert.deepEqual(r[0], { id: "parcela:c1", fonte: "parcela", titulo: "Parcela 2 · Serviço Norton R$ 4.200", dia: "2026-12-20", ateDia: null, hora: null, duracao: null, quem: null, tipo: "prazo", feito: false, link: { rota: "financeiro-p3", id: "c1" } });
+  assert.deepEqual(r[0], { id: "parcela:c1", fonte: "parcela", titulo: "Parcela 2 · Serviço Norte R$ 4.200", dia: "2026-12-20", ateDia: null, hora: null, duracao: null, quem: null, tipo: "prazo", feito: false, link: { rota: "financeiro-p3", id: "c1" } });
   assert.equal(r[1].fonte, "financeiro"); assert.equal(r[1].titulo, "Receber: Cliente X R$ 1.500,50"); assert.equal(r[1].feito, true);
   assert.equal(r[2].titulo, "Pagar: Aluguel R$ 980"); assert.equal(r[2].id, "financeiro:c3");
   assert.equal(r[3].titulo, "Pagar: Sem tipo R$ 10");
 });
 
 test("custo com o nome da usina", () => {
-  const [c] = A.montar({ custos: [{ id: "k1", descricao: "Limpeza", valor: 350, competencia: "2026-11", vencimento: "2026-12-18", status: "a_pagar", usina_id: "u1" }], usinas: [{ id: "u1", nome: "Rodney" }] });
-  assert.deepEqual(c, { id: "custo:k1", fonte: "custo", titulo: "Limpeza · Rodney R$ 350", dia: "2026-12-18", ateDia: null, hora: null, duracao: null, quem: null, tipo: "prazo", feito: false, link: { rota: "financeiro", partes: ["custos", "2026-11", "u1"] } });
+  const [c] = A.montar({ custos: [{ id: "k1", descricao: "Limpeza", valor: 350, competencia: "2026-11", vencimento: "2026-12-18", status: "a_pagar", usina_id: "u1" }], usinas: [{ id: "u1", nome: "Renato" }] });
+  assert.deepEqual(c, { id: "custo:k1", fonte: "custo", titulo: "Limpeza · Renato R$ 350", dia: "2026-12-18", ateDia: null, hora: null, duracao: null, quem: null, tipo: "prazo", feito: false, link: { rota: "financeiro", partes: ["custos", "2026-11", "u1"] } });
   assert.equal(A.montar({ custos: [{ id: "k2", descricao: "X", valor: 1, vencimento: "2026-12-18", status: "pago", usina_id: "u1" }] })[0].feito, true);
 });
 
 test("obra, laudo e ficha", () => {
   const [o] = so({ obras: [{ id: "o1", nome: "Usina Sul", data_inicio: "2026-12-10", data_fim: "2026-12-20", status: "andamento" }] }, "obra");
   assert.deepEqual(o, { id: "obra:o1", fonte: "obra", titulo: "Obra Usina Sul", dia: "2026-12-10", ateDia: "2026-12-20", hora: null, duracao: null, quem: null, tipo: "compromisso", feito: false, link: { rota: "obras", id: "o1" } });
-  const [l] = so({ laudos: [{ id: "l1", numero: "123", cliente: "Prisma", data: "2026-12-17", status: "entregue" }] }, "laudo");
-  assert.equal(l.titulo, "Laudo 123 · Prisma"); assert.equal(l.feito, true); assert.deepEqual(l.link, { rota: "laudos", id: "l1" });
+  const [l] = so({ laudos: [{ id: "l1", numero: "123", cliente: "Delta", data: "2026-12-17", status: "entregue" }] }, "laudo");
+  assert.equal(l.titulo, "Laudo 123 · Delta"); assert.equal(l.feito, true); assert.deepEqual(l.link, { rota: "laudos", id: "l1" });
   const f = so({ fichas: [
     { id: "f1", periodo: { inicio: "2026-12-15", fim: "2026-12-17", texto: "Férias do Rafael" } },
     { id: "f2", periodo: [{ inicio: "2026-12-20", fim: null, texto: "Viagem" }, { inicio: null, texto: "sem data" }] },
@@ -84,16 +84,16 @@ test("google: o mesmo uid nas agendas do Eduardo e do Rafael vira 1 item de 'os 
 });
 
 test("fechamento: passos do mesmo card no mesmo dia viram um item; card repetido por competência não duplica", () => {
-  const card = { chave: "cli:prisma", comp: "2026-11", titulo: "Prisma", passos: [
+  const card = { chave: "cli:delta", comp: "2026-11", titulo: "Delta", passos: [
     { id: "faturas", rotulo: "Faturas Copel do mês", feito: true, prazo: null },
     { id: "emissao", rotulo: "NF / boleto emitido", feito: true, prazo: "2026-12-05" },
     { id: "envio_cliente", rotulo: "Relatório e texto ao cliente", feito: false, prazo: "2026-12-05" },
     { id: "repasse", rotulo: "Repasse ao dono e texto", feito: false, prazo: "2026-12-10" },
   ] };
-  const r = A.montar({ fechamento: [card, { chave: "cli:prisma", titulo: "Prisma", passos: [{ id: "repasse", rotulo: "Repasse ao dono e texto", feito: false, prazo: "2026-12-10" }] }] });
+  const r = A.montar({ fechamento: [card, { chave: "cli:delta", titulo: "Delta", passos: [{ id: "repasse", rotulo: "Repasse ao dono e texto", feito: false, prazo: "2026-12-10" }] }] });
   assert.equal(r.length, 2);
-  assert.deepEqual(r[0], { id: "fechamento:cli:prisma:2026-12-05", fonte: "fechamento", titulo: "Fechamento Prisma: NF / boleto emitido + Relatório e texto ao cliente", dia: "2026-12-05", ateDia: null, hora: null, duracao: null, quem: null, tipo: "prazo", feito: false, link: { rota: "fechar", partes: ["2026-11", "cli:prisma"] } });
-  assert.equal(r[1].titulo, "Fechamento Prisma: Repasse ao dono e texto");
+  assert.deepEqual(r[0], { id: "fechamento:cli:delta:2026-12-05", fonte: "fechamento", titulo: "Fechamento Delta: NF / boleto emitido + Relatório e texto ao cliente", dia: "2026-12-05", ateDia: null, hora: null, duracao: null, quem: null, tipo: "prazo", feito: false, link: { rota: "fechar", partes: ["2026-11", "cli:delta"] } });
+  assert.equal(r[1].titulo, "Fechamento Delta: Repasse ao dono e texto");
   const feito = A.montar({ fechamento: [{ chave: "c", titulo: "X", passos: [{ id: "a", rotulo: "A", feito: true, prazo: "2026-12-05" }, { id: "b", rotulo: "B", feito: true, prazo: "2026-12-05" }] }] });
   assert.equal(feito[0].feito, true);
 });

@@ -7,8 +7,9 @@
   Acerto P3 × dono, por usina no mês:
     arrendamento recebido pela P3  = arrendamento do mês, se a usina recebe pela P3;
                                      a gestão, se o cliente paga a gestão direto à P3 e o resto ao dono ("dividido"); senão 0
-    saldo                          = recebido pela P3 − gestão P3 − reembolsos pendentes do dono
+    saldo                          = recebido pela P3 − gestão P3 − custos do dono que a P3 pagou (a reembolsar)
     saldo positivo: a P3 repassa ao dono. Negativo: o dono paga à P3.
+  O reembolso recebido depois não muda o saldo do mês do custo: aparece no mês em que entrou ("entrou").
   Os custos do Fechamento do mês não entram no saldo: aparecem à parte, para não contar duas vezes.
 */
 (function (root, factory) {
@@ -73,7 +74,7 @@
     for (let i = 0; i < meses; i++) {
       const comp = motor.addMonths(de, i);
       const lista = (db.custos || []).filter(c => c.competencia === comp).concat(prev.filter(c => c.competencia === comp));
-      const ativas = (db.usinas || []).filter(u => u.status !== "inativa" && u.inicio_operacao && comp >= u.inicio_operacao && (!u.fim_operacao || comp <= u.fim_operacao));
+      const ativas = (db.usinas || []).filter(u => !motor.desativada(u, comp) && u.inicio_operacao && comp >= u.inicio_operacao && (!u.fim_operacao || comp <= u.fim_operacao));
       const gestao = soma(ativas, u => u.gestao_modo === "valor" ? u.gestao_valor : n(u.arrendamento_mensal) * n(u.gestao_pct) / 100);
       const custoP3 = soma(lista.filter(c => arca(c) === "p3"), c => c.valor);
       out.push({
@@ -148,23 +149,30 @@
     };
   }
 
-  // Acerto do mês, por usina e por dono. Reembolso pendente entra no mês do custo.
+  const pagoPelaP3 = c => daP3(c) && c.reembolso === "dono" && c.status === "pago";
+  const recebidoEm = (c, comp) => pagoPelaP3(c) && c.reembolso_status === "recebido" && String(c.reembolsado_em || "").slice(0, 7) === comp;
+
+  // Acerto do mês, por usina e por dono. O custo reembolsável entra no mês dele, recebido ou não.
   function acertoMes(db, comp) {
     const m = motor.calcMes(db, comp);
     const custos = (db.custos || []).filter(c => c.competencia === comp);
+    // Reembolsos de outros meses que entraram neste.
+    const deOutros = (db.custos || []).filter(c => c.competencia !== comp && recebidoEm(c, comp));
     const usinas = m.usinas.map(u => ({ u, us: u.usina })).concat(
-      (db.usinas || []).filter(us => !m.usinas.some(u => u.usina_id === us.id) && custos.some(c => c.usina_id === us.id)).map(us => ({ u: null, us }))
+      (db.usinas || []).filter(us => !m.usinas.some(u => u.usina_id === us.id) && custos.concat(deOutros).some(c => c.usina_id === us.id)).map(us => ({ u: null, us }))
     ).map(({ u, us }) => {
       const doDono = custos.filter(c => c.usina_id === us.id && c.reembolso === "dono" && daP3(c));
       const recebe = ["p3", "dividido"].includes(us.arrendamento_recebe) ? us.arrendamento_recebe : "dono";
       const arrendamento = u ? u.arrendamento : 0, gestao = u ? u.gestao : 0;
-      // "dividido": o cliente paga a gestão direto à P3 (ex.: Torre Valencia) e o resto ao dono; o dono não deve a gestão.
+      // "dividido": o cliente paga a gestão direto à P3 (ex.: Torre Verde) e o resto ao dono; o dono não deve a gestão.
       const recebidoP3 = recebe === "p3" ? arrendamento : recebe === "dividido" ? gestao : 0;
       // Imposto da NF que a P3 emitiu: a P3 recolhe e desconta antes de repassar.
       const impostoNf = recebe === "p3" && u ? n(u.custoNf) : 0;
-      const reembolsos = soma(doDono.filter(reembolsoPendente), c => c.valor);
+      const reembolsos = soma(doDono.filter(pagoPelaP3), c => c.valor), pendentes = soma(doDono.filter(reembolsoPendente), c => c.valor);
+      const entrou = [...new Set(deOutros.filter(c => c.usina_id === us.id).map(c => c.competencia))].sort()
+        .map(mes => ({ competencia: mes, valor: soma(deOutros.filter(c => c.usina_id === us.id && c.competencia === mes), c => c.valor) }));
       return {
-        usina_id: us.id, nome: us.nome, dono_id: us.dono_id, recebe, arrendamento, gestao, recebidoP3, reembolsos,
+        usina_id: us.id, nome: us.nome, dono_id: us.dono_id, recebe, arrendamento, gestao, recebidoP3, reembolsos, reembolsosPendentes: pendentes, reembolsosRecebidos: r2(reembolsos - pendentes), entrou,
         aindaNaoPago: soma(doDono.filter(c => c.status !== "pago"), c => c.valor), custosFechamento: u ? u.custosProprios : 0,
         impostoNf, saldo: r2(recebidoP3 - gestao - impostoNf - reembolsos), status: u ? u.status : "aberto"
       };

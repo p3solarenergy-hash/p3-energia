@@ -130,7 +130,7 @@ function grafico(meses, series, opts) {
   <div class="legend">${series.map(sr => `<i style="background:${sr.cor}"></i>${esc(sr.nome)}`).join("")}</div>`;
 }
 
-// ───────── Carregador EV no mesmo medidor (ex.: posto Robert Koch / Malassisé) ─────────
+// ───────── Carregador EV no mesmo medidor ─────────
 // A fatura da Copel mede o posto e o carregador juntos. faturas.kwh_carregador = kWh das recargas
 // registradas na Uby dentro do período de leitura da fatura. Cada parte leva a sua fração do consumo
 // em todos os valores (mesma tarifa, mesmos créditos e mesmo arrendamento por kWh).

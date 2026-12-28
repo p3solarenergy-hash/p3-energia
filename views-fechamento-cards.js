@@ -86,7 +86,7 @@
     const D = db();
     const linhaUsina = row => {
       const us = row.usina, um = D.usinaMes.find(x => x.usina_id === us.id && x.competencia === comp) || {};
-      // Usina com lote em Créditos arrendados (Garcia): o valor vem de lá, calibrado pelos kWh da fatura.
+      // Usina com lote em Créditos arrendados (Gomes): o valor vem de lá, calibrado pelos kWh da fatura.
       if (c.creditos && us.id in c.creditos) {
         const cr = c.creditos[us.id], lote = extra.creditos.lotes.find(l => l.usina_id === us.id) || {};
         return `<div class="linha-cat" style="align-items:center;gap:8px"><span><b>${ver.usina(us.id)}</b><small style="display:block" class="muted">pelos kWh dos Créditos arrendados</small></span>
@@ -96,7 +96,7 @@
       const parte = c.cobranca ? (c.cobranca.usinas.find(u => u.id === us.id) || {}).arr : row.arrendamento;
       return `<div class="linha-cat" style="align-items:center;gap:8px"><span><b>${ver.usina(us.id)}</b><small style="display:block" class="muted">${n(us.arrendamento_mensal) ? `contrato ${fmt.brl(us.arrendamento_mensal)}` : "valor variável"}${parte != null && c.cobranca && parte !== row.arrendamento ? ` · parte deste cliente ${fmt.brl(parte)}` : ""}</small></span>
         <span class="inline" style="gap:6px"><input data-arr="${esc(us.id)}" inputmode="decimal" style="width:110px;text-align:right" value="${um.arrendamento != null && um.arrendamento !== "" ? esc(fmt.num(um.arrendamento, 2)) : ""}" placeholder="${esc(fmt.num(us.arrendamento_mensal || 0, 2))}" aria-label="Arrendamento de ${esc(us.nome)}">
-        <button class="btn sm" data-arrok="${esc(us.id)}" title="Gravar o arrendamento do mês (em branco = valor do contrato)" aria-label="Gravar o arrendamento de ${esc(us.nome)}">✓</button><button class="btn ghost sm" data-ajustar="${esc(us.id)}" title="Gestão, geração, situação e custos do mês" aria-label="Ajustar o mês de ${esc(us.nome)}">…</button></span></div>`;
+        <button class="btn sm" data-arrok="${esc(us.id)}" title="Gravar o arrendamento do mês (em branco = valor do contrato)" aria-label="Gravar o arrendamento de ${esc(us.nome)}">✓</button><button class="btn ghost sm" data-ajustar="${esc(us.id)}" title="Gestão, geração e custos do mês" aria-label="Ajustar o mês de ${esc(us.nome)}">…</button></span></div>`;
     };
     const usinasSemMov = c.usina_ids.filter(id => !c.usinas.some(r => r.usina_id === id));
     const custos = custosDoCard(c, comp);
@@ -204,11 +204,15 @@
     async repassei({ id, atualizar }) { toast(await P3.notas.repassar(extra.notas.find(x => x.id === id), P3.hoje()), "ok"); await atualizar(); },
     async marcar({ c, comp, id, atualizar }) {
       await api("fechamento_marcas", { method: "POST", body: { chave: c.chave, competencia: comp, passo: id, feito_em: P3.hoje(), valor: id === "repasse" ? c.valores.repasse : id === "cliente_pagou" ? c.valores.cobrar : null } });
-      toast("Marcado.", "ok"); await atualizar();
+      toast("Marcado." + (id === "repasse" ? await P3.notas.quitarDoCard(c, comp, P3.hoje()) : ""), "ok"); await atualizar();
     },
-    async desmarcar({ id, atualizar }) {
-      if (!await confirmar("Desfazer", "Tirar esta marca do fechamento?", "Desfazer")) return;
-      await api(`fechamento_marcas/${encodeURIComponent(id)}`, { method: "DELETE" }); await atualizar();
+    async desmarcar({ c, comp, id, atualizar }) {
+      // Desfazer o repasse também devolve para "a receber" os reembolsos que ele quitou (mesma data).
+      const m = extra.marcas.find(x => x.id === id), volta = m && m.passo === "repasse" ? P3.notas.quitadosPor(c, comp, m.feito_em) : [];
+      if (!await confirmar("Desfazer", `Tirar esta marca do fechamento?${volta.length ? ` ${volta.length} reembolso(s) do dono recebido(s) em ${fmt.data(m.feito_em)} volta(m) a ficar a receber.` : ""}`, "Desfazer")) return;
+      await api(`fechamento_marcas/${encodeURIComponent(id)}`, { method: "DELETE" });
+      for (const x of volta) await P3.save("custos", { reembolso_status: "pendente", reembolsado_em: null }, x.id);
+      await atualizar();
     },
     async enviado({ c, comp, id, atualizar }) { await enviar(c, comp, id); toast("Envio marcado.", "ok"); await atualizar(); },
     async desenviar({ c, comp, id, atualizar }) {
@@ -274,11 +278,6 @@
       toast(`Arrendamento de ${us.nome} gravado: ${fmt.brl(valor)}.`, "ok"); await atualizar();
     });
     em("[data-ajustar]", b => P3.editarFechamento(b.dataset.ajustar, comp, atualizar));
-    $$("[data-status]", main).forEach(s => s.onchange = async () => {
-      try { await api("fechamento", { method: "PUT", body: { usina_id: s.dataset.status, competencia: comp, status: s.value } }); toast("Situação atualizada.", "ok"); }
-      catch (e) { toast(e.message, "bad"); }
-      await atualizar();
-    });
     em("[data-fixos]", async b => { const x = await api("custos/gerar", { method: "POST", body: { competencia: comp, usina_ids: b.dataset.fixos.split(",") } }); toast(`${x.criados} custo(s) lançado(s).`, "ok"); await atualizar(); });
     // A janela de custo já recarrega a tela sozinha ao salvar.
     em("[data-novocusto]", b => P3.editarCusto(null, { competencia: comp, usina_id: b.dataset.novocusto }));

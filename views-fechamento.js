@@ -6,7 +6,7 @@
   const FC = window.P3_FECH_CARDS, L = window.P3_LINHA;
 
   // ───────── dados ─────────
-  const dados = { regras: [], notas: [], envios: [], marcas: [], creditos: { lotes: [], movs: [] }, vistos: [], pubs: [], contatos: [], carregado: false };
+  const dados = { regras: [], notas: [], envios: [], marcas: [], creditos: { lotes: [], movs: [] }, vistos: [], pubs: [], carregado: false };
   let pedido = 0, recebido = 0, emCurso = null, quando = 0;
   // Sempre busca de novo. Se duas buscas se cruzam, vale a mais nova.
   function carregar() {
@@ -24,7 +24,10 @@
   const garantir = idade => dados.carregado && !(idade && Date.now() - quando > idade * 1000) ? Promise.resolve() : emCurso || carregar();
 
   const cardsDo = comp => FC.montarCards(db(), comp, { ...dados, hoje: P3.hoje() });
-  const linha = () => L.montarLinha(db(), dados, P3.hoje());
+  // Contatos de cobrança: [{ nome, cliente_id | dono_id }] guardados no banco (config "contatos_cobranca"), sem telefone.
+  // Sem eles a tela funciona; só não diz de quem esperar cada envio.
+  const contatos = () => { try { const l = JSON.parse((db().config || {}).contatos_cobranca || "[]"); return Array.isArray(l) ? l : []; } catch (_) { return []; } };
+  const linha = () => L.montarLinha(db(), { ...dados, contatos: contatos() }, P3.hoje());
   const mesesAbertos = () => L.mesesAbertos(P3.hoje());
 
   // Números do menu: itens atrasados + sugestões, cards atrasados, e o que há para emitir ou repassar.
@@ -59,10 +62,26 @@
   const hrefDaRegra = (regraId, ref) => { const c = cardsDo(ref).find(x => x.regras.some(r => r.id === regraId)); return c ? rota("fechar", ref, c.chave) : "#/notas"; };
 
   // ───────── rateio por UC de uma usina no mês ("r" é a linha dela no motor) ─────────
-  const situacoes = () => Object.entries(P3.STATUS).map(([k, [l]]) => [k, l]);
+  // Situação do mês calculada pelos passos dos cards (não é gravada). Enquanto os dados dos cards não chegam, mostra a
+  // que veio com a usina e corrige na própria tela quando chegarem.
+  let cardsDaVez = new Map();
+  function situacaoDe(comp, usinaId, gravada) {
+    if (!dados.carregado) return gravada || "aberto";
+    if (!cardsDaVez.size) setTimeout(() => { cardsDaVez = new Map(); }, 0);
+    if (!cardsDaVez.has(comp)) cardsDaVez.set(comp, cardsDo(comp));
+    return FC.situacaoDaUsina(cardsDaVez.get(comp), usinaId, gravada);
+  }
+  let esperando = false;
+  P3.situacaoHtml = (comp, usinaId, gravada) => {
+    if (!dados.carregado && !esperando) {
+      esperando = true;
+      garantir().then(() => $$("[data-situacao]").forEach(el => { const [c, id, g] = el.dataset.situacao.split("|"); el.innerHTML = P3.statusBadge(situacaoDe(c, id, g)); })).catch(() => {}).finally(() => { esperando = false; });
+    }
+    return `<span data-situacao="${esc(comp)}|${esc(usinaId)}|${esc(gravada || "aberto")}" title="Calculada pelos passos do Fechamento">${P3.statusBadge(situacaoDe(comp, usinaId, gravada))}</span>`;
+  };
   function rateioHtml(us, r, comp) {
     const topo = `<div class="inline" style="justify-content:space-between;margin:10px 0 8px"><span><b>${ver.usina(us.id)}</b><small class="muted" style="display:block">${ver.dono(us.dono_id)} · contrato ${fmt.brl(us.arrendamento_mensal)}/mês · geradora ${esc({ cliente: "paga pelo cliente", dono: "paga pelo dono", p3: "paga pela P3" }[us.geradora_paga_por || "cliente"])}</small></span>
-      <span class="inline" style="gap:6px">${r ? `<select data-status="${esc(us.id)}" aria-label="Situação de ${esc(us.nome)}" style="width:auto">${opts(situacoes(), r.status)}</select>` : ""}<button class="btn sm" data-ajustar="${esc(us.id)}">Ajustar mês</button></span></div>`;
+      <span class="inline" style="gap:6px">${r ? P3.situacaoHtml(comp, us.id, r.status) : ""}<button class="btn sm" data-ajustar="${esc(us.id)}">Ajustar mês</button></span></div>`;
     if (!r) return `${topo}<p class="muted" style="margin:0">Sem arrendamento nem faturas em ${esc(fmt.mes(comp))}.</p>`;
     const comGer = r.valorGeradora && r.geradoraPagaPor === "cliente";
     const fatura = x => {
@@ -98,7 +117,6 @@
         <label class="f">Gestão %<input name="gestao_pct" data-num="medida" inputmode="decimal" value="${esc(num.campo(um.gestao_pct))}"></label>
         <label class="f">Gestão valor fixo (R$)<input name="gestao_valor" data-num="dinheiro" inputmode="decimal" value="${esc(num.campo(um.gestao_valor))}"></label>
         <label class="f">Geração da usina (kWh)<input name="geracao_kwh" data-num="dinheiro" inputmode="decimal" value="${esc(num.campo(um.geracao_kwh))}"><small>vem do demonstrativo da Copel</small></label>
-        <label class="f">Situação<select name="status">${opts(situacoes(), um.status || "aberto")}</select></label>
       </div>
       <hr class="sep"><b style="font-size:13px">Custos do dono neste mês</b><p class="muted" style="font-size:12.5px;margin:2px 0 8px">Saem do líquido do dono (manutenção, terreno, seguro…).</p>
       ${doFin.length ? `<div class="note" style="margin-bottom:8px"><b>Já entram sozinhos</b> (não precisa escrever aqui):${doFin.map(c => `<div class="linha-cat"><span>${esc(c.descricao)}${{ previsto: " · previsto pelo custo fixo", financeiro: " · do Financeiro", nf: " · da NF lançada", "nf-previsto": " · projetado pela regra da NF" }[c.origem] || ""}</span><b>${fmt.brl(c.valor)}</b></div>`).join("")}</div>` : ""}

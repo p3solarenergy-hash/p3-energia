@@ -1,7 +1,7 @@
 // NFs e cobranças ao cliente final. Cada regra diz o que se emite todo mês e em que dia:
-//  • NF (P3 ou dono emite): ex.: Prisma — a P3 emite 100%, desconta gestão e custo da NF e repassa ao dono;
-//    Valência — uma NF da P3 e outra do dono (aqui só se guarda a cópia).
-//  • Boleto sem NF: ex.: Norton — cobra arrendamento + faturas das UCs geradoras do mês de referência; a P3 paga
+//  • NF (P3 ou dono emite): ex.: Delta — a P3 emite 100%, desconta gestão e custo da NF e repassa ao dono;
+//    Verde — uma NF da P3 e outra do dono (aqui só se guarda a cópia).
+//  • Boleto sem NF: ex.: Norte — cobra arrendamento + faturas das UCs geradoras do mês de referência; a P3 paga
 //    as geradoras, fica com a gestão e repassa o resto ao dono. Valor a cobrar e repasse saem do fechamento do mês.
 // A tela lembra o que falta emitir, guarda o arquivo de cada uma e deixa o texto pronto para o contador.
 (function () {
@@ -19,14 +19,14 @@
   const vencimento = (comp, dia) => { const [a, m] = comp.split("-").map(Number); const ult = new Date(a, m, 0).getDate(); return `${comp}-${String(Math.min(dia, ult)).padStart(2, "0")}`; };
   const diasAte = iso => Math.round((new Date(iso + "T12:00:00") - new Date(hojeIso() + "T12:00:00")) / 864e5);
   const ehBoleto = x => x && x.tipo === "boleto";
-  // Usinas de uma regra/NF: a lista (várias usinas num documento só, ex.: Own the Sun 2 e 4) ou a usina antiga.
+  // Usinas de uma regra/NF: a lista (várias usinas num documento só, ex.: Sol Azul 2 e 4) ou a usina antiga.
   const usinasDe = x => (Array.isArray(x.usina_ids) && x.usina_ids.length ? x.usina_ids : x.usina_id ? [x.usina_id] : []);
   const nomesUsinas = x => usinasDe(x).map(nomeUsina).join(" + ");
   // Para quem é: o cliente e as usinas.
   const alvo = x => [x.cliente_id ? nomeCliente(x.cliente_id) : "", nomesUsinas(x)].filter(Boolean).join(" · ") || "—";
   const alvoHtml = x => [x.cliente_id ? ver.cliente(x.cliente_id) : "", usinasDe(x).map(u => ver.usina(u)).join(" + ")].filter(Boolean).join(" · ") || "—";
   const incluiUc = x => x.incluir_uc == null ? ehBoleto(x) : !!Number(x.incluir_uc);
-  // Mês de referência padrão de uma nota: a competência menos o atraso do cliente (Prisma paga 2 meses depois; padrão 1).
+  // Mês de referência padrão de uma nota: a competência menos o atraso do cliente (Delta paga 2 meses depois; padrão 1).
   const atrasoDe = clienteId => FC.atrasoNf(clienteId ? db().by.clientes.get(clienteId) : null);
   const refPadrao = (comp, clienteId) => M.addMonths(comp, -atrasoDe(clienteId));
   const refDe = x => x.referencia || refPadrao(x.competencia, x.cliente_id);
@@ -47,11 +47,21 @@
   const contar = () => pendencias().filter(p => p.dias == null || p.dias <= 0).length + repassesAbertos().length;
 
   // ───────── cálculos ─────────
-  function gestaoDa(usinaId, valor) {
+  // Gestão pelo cadastro, para quando o fechamento do mês "ref" não dá um valor. Mês sem operação não paga a fixa.
+  function gestaoDa(usinaId, valor, ref) {
     const u = db().by.usinas.get(usinaId) || {};
-    if (u.gestao_modo === "valor" && u.gestao_valor != null) return n(u.gestao_valor);
+    if (u.gestao_modo === "valor" && u.gestao_valor != null) {
+      const mes = ref && window.P3.calcMes(ref).usinas.find(y => y.usina_id === usinaId);
+      return mes ? mes.gestao : n(u.gestao_valor);
+    }
     if (u.gestao_pct) return r2(valor * n(u.gestao_pct) / 100);
     return 0;
+  }
+  // Soma das usinas da nota, dividindo o valor na proporção do arrendamento de cada uma no mês (sem ele, em partes iguais).
+  function gestaoDasUsinas(ids, valor, ref) {
+    const linhas = ref ? window.P3.calcMes(ref).usinas : [];
+    const partes = window.P3.M.splitCents(valor, ids.map(id => n((linhas.find(y => y.usina_id === id) || {}).arrendamento)));
+    return r2(ids.reduce((s, id, i) => s + gestaoDa(id, partes[i], ref), 0));
   }
   // NF que a P3 emite por inteiro: valor − gestão − custo da NF (% sobre o valor). Ex.: 5.000 − 500 − 6% (300) = 4.200.
   const repasseNf = (valor, gestao, custoPct) => { const custo = r2(n(valor) * pct(custoPct) / 100); return { custo, liquido: Math.max(0, r2(n(valor) - n(gestao) - custo)) }; };
@@ -71,7 +81,7 @@
     const c = calcCobranca(base, ref);
     if (ehBoleto(r)) return { ...base, valor: c.cobrar || null, geradora_valor: c.uc, gestao_valor: c.gest, custos_valor: c.custos, repasse_valor: r.repasse ? c.repasse : null };
     const valor = r.valor_padrao || c.cobrar || null;
-    const gestao = r.repasse && valor ? (c.gest || ids.reduce((s, u) => s + gestaoDa(u, valor / ids.length), 0)) : null;
+    const gestao = r.repasse && valor ? (c.gest || gestaoDasUsinas(ids, valor, ref)) : null;
     const uc = comUc ? c.uc : 0;
     return { ...base, valor, custo_pct: r.custo_pct ?? null, gestao_valor: gestao, geradora_valor: comUc ? uc : null, repasse_valor: r.repasse && valor ? Math.max(0, r2(repasseNf(valor, gestao, r.custo_pct).liquido - uc)) : null };
   }
@@ -197,12 +207,14 @@
     await api(`notas_fiscais/${encodeURIComponent(nota.id)}`, { method: "PUT", body: corpo });
     return "Repasse marcado." + avisoQuitados(await quitarReembolsos({ ...nota, ...corpo }, dia));
   }
-  // Repasse feito pelo boleto: os custos do dono já saíram do repasse, então os reembolsos à P3 desses custos
-  // (usinas do boleto, mês de referência, já pagos pela P3) ficam quitados na mesma data. Devolve quantos marcou.
-  async function quitarReembolsos(x, data) {
-    if (!ehBoleto(x) || !(n(x.custos_valor) > 0)) return 0;
-    const ids = usinasDe(x), comp = x.referencia || x.competencia;
-    const lista = (db().custos || []).filter(c => ids.includes(c.usina_id) && c.competencia === comp && c.reembolso === "dono" && window.P3_FINANCEIRO.reembolsoPendente(c));
+  // Repasse que já descontou os custos do dono: os reembolsos à P3 desses custos (usinas do repasse, mês de referência,
+  // já pagos pela P3) ficam quitados na mesma data. Vale para boleto, NF e repasse sem nota. Devolve quantos marcou.
+  // Nota sem custos descontados (custos_valor vazio, como a NF marcada à mão na janela dela) não quita nada.
+  const quitarReembolsos = async (x, data) => n(x.custos_valor) > 0 ? quitar(FC.reembolsosDoRepasse(db().custos, usinasDe(x), refDe(x)), data) : 0;
+  const quitarDoCard = async (c, comp, data) => avisoQuitados(await quitar(FC.reembolsosDoRepasse(db().custos, c.usina_ids, comp), data));
+  // Os que um repasse sem nota quitou, para o "Desfazer".
+  const quitadosPor = (c, comp, data) => (db().custos || []).filter(y => data && c.usina_ids.includes(y.usina_id) && y.competencia === comp && y.reembolso === "dono" && y.reembolso_status === "recebido" && y.reembolsado_em === data);
+  async function quitar(lista, data) {
     for (const c of lista) await window.P3.save("custos", { reembolso_status: "recebido", reembolsado_em: data }, c.id);
     if (lista.length) await window.P3.load();
     return lista.length;
@@ -228,7 +240,7 @@
   // Campo de número que ficou com texto não grava: avisa qual é.
   function semTexto(f, nomes) { for (const k in nomes) if (typeof f[k] === "string") throw new Error(`Número inválido em "${nomes[k]}": ${f[k]}`); }
 
-  // Caixas de seleção das usinas (uma NF ou um boleto pode juntar várias, ex.: Own the Sun 2 e 4).
+  // Caixas de seleção das usinas (uma NF ou um boleto pode juntar várias, ex.: Sol Azul 2 e 4).
   const caixasUsinas = sel => `<div class="f wide"><span style="font-size:12px;font-weight:600;color:var(--ink-2)">Usinas</span><div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:4px">${db().usinas.map(u => `<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" data-us="${esc(u.id)}" ${sel.includes(u.id) ? "checked" : ""}>${esc(u.nome)}</label>`).join("")}</div></div>`;
   const marcadas = bg => $$("[data-us]", bg).filter(i => i.checked).map(i => i.dataset.us);
 
@@ -302,7 +314,7 @@
       for (const k in NUMEROS) if (f[k] === "") f[k] = null;
       f.usina_ids = marcadas(el); f.usina_id = f.usina_ids[0] || null;
       if (f.tipo === "boleto") { f.emitente = "p3"; f.custo_pct = null; f.tomador = f.cliente_id ? nomeCliente(f.cliente_id) : null; }
-      else f.custos_valor = null;
+      else f.custos_valor = x.repasse_status === "pago" && x.custos_valor != null ? x.custos_valor : null; // o que o repasse já feito descontou
       if (!f.incluir_uc) f.geradora_valor = null;
       if (!f.cliente_id) f.cliente_id = null;
       if (!f.repasse_status) { f.repasse_status = null; f.repasse_valor = null; f.repasse_em = null; f.gestao_valor = null; f.custos_valor = null; }
@@ -341,7 +353,7 @@
         const v = n(sel("valor").value), uc = comUc() ? n(sel("geradora_valor").value) : 0;
         if (tipo() === "boleto") sel("repasse_valor").value = num.campo(Math.max(0, r2(v - uc - n(sel("gestao_valor").value) - n(sel("custos_valor").value))));
         else {
-          if (sel("gestao_valor").value === "" && v) sel("gestao_valor").value = num.campo(marcadas(bg).reduce((s, u, _, l) => s + gestaoDa(u, v / l.length), 0));
+          if (sel("gestao_valor").value === "" && v) sel("gestao_valor").value = num.campo(gestaoDasUsinas(marcadas(bg), v, sel("referencia").value));
           if (v) sel("repasse_valor").value = num.campo(Math.max(0, r2(repasseNf(v, sel("gestao_valor").value, sel("custo_pct").value).liquido - uc)));
         }
       }
@@ -416,7 +428,7 @@
         ${caixasUsinas(usinasDe(r))}
         <label class="f pr-check"><span style="display:flex;gap:8px;align-items:center;font-weight:500;font-size:13px"><input type="checkbox" name="incluir_uc" ${Number(r.incluir_uc) ? "checked" : ""}> Incluir custos da UC (faturas das geradoras)</span></label>
         <label class="f" data-t="nf">Quem emite<select name="emitente">${opts(Object.entries(EMITENTE), r.emitente)}</select></label>
-        <label class="f pr-check" data-t="nf"><span style="display:flex;gap:8px;align-items:center;font-weight:500;font-size:13px"><input type="checkbox" name="com_boleto" ${Number(r.com_boleto) ? "checked" : ""}> Também gerar o boleto desta NF (ex.: Prisma)</span></label>
+        <label class="f pr-check" data-t="nf"><span style="display:flex;gap:8px;align-items:center;font-weight:500;font-size:13px"><input type="checkbox" name="com_boleto" ${Number(r.com_boleto) ? "checked" : ""}> Também gerar o boleto desta NF</span></label>
         ${campo("dia", "Dia de emitir (1 a 31)", 'type="number" min="1" max="31"')}
         ${campo("valor_padrao", "Valor fixo (R$) — vazio = projetar pelo fechamento", DIN)}
         ${campo("custo_pct", "Custo da NF (%)", `${MED} placeholder="Ex.: 6"`, "", "nf")}
@@ -465,6 +477,6 @@
   }
 
   window.P3_NF = { contar };
-  window.P3.notas = { editarNf, novaDaRegra, repassar };
+  window.P3.notas = { editarNf, novaDaRegra, repassar, quitarDoCard, quitadosPor };
   window.P3.register("notas", { render });
 })();

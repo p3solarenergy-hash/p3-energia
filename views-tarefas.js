@@ -292,6 +292,7 @@
     const semana = abertas.filter(t => t.prazo && t.prazo >= h && t.prazo <= domingo);
     const atrasadas = abertas.filter(atrasada);
     const semPrazo = abertas.filter(t => !t.prazo);
+    const limite = somaDias(h, 28), proximas = abertas.filter(t => t.prazo && t.prazo <= limite), depois = abertas.length - proximas.length - semPrazo.length;
     const mes = h.slice(0, 7), concluidasMes = tarefas.filter(t => t.status === "concluida" && String(t.concluida_em || "").startsWith(mes));
     // Calendário: 5 semanas a partir da segunda-feira desta semana (as setas andam de 4 em 4 semanas).
     const segunda = somaDias(h, -((new Date(h + "T12:00:00").getDay() + 6) % 7) + ui.semanas * 7);
@@ -328,11 +329,13 @@
       </div>
       ${proxEventos.length ? `<div class="section"><div class="section-head"><div><h2>Agenda dos próximos 7 dias</h2><p>Compromissos que vieram do Google Agenda.</p></div></div>
         <div class="table-wrap"><table><tbody>${proxEventos.map((e, k) => linhaEvento(e, true, k)).join("")}</tbody></table></div></div>` : ""}
-      <div class="section"><div class="section-head"><div><h2>Próximas tarefas</h2><p>Atrasadas primeiro, depois por prazo; as sem prazo no fim.</p></div></div>
-        ${tabela(abertas.sort(ordem), "Nenhuma tarefa em aberto. Anote a próxima no campo acima.")}</div>`;
+      <div class="section"><div class="section-head"><div><h2>Próximas 4 semanas</h2><p>Atrasadas primeiro, depois as que vencem até ${fmt.data(limite)}.</p></div></div>
+        ${tabela(proximas.sort(ordem), abertas.length ? "Nada atrasado nem vencendo nas próximas 4 semanas." : "Nenhuma tarefa em aberto. Anote a próxima no campo acima.")}
+        ${depois || semPrazo.length ? `<p class="muted" style="font-size:12.5px;margin:8px 0 0">Fora desta lista: ${[depois ? conta(depois, "tarefa com prazo mais longe", "tarefas com prazo mais longe") : "", semPrazo.length ? conta(semPrazo.length, "sem prazo", "sem prazo") : ""].filter(Boolean).join(" e ")}. <a class="lk" href="#/tarefas" data-todas>Ver todas</a></p>` : ""}</div>`;
     ligar(el, main);
     [{}, { quando: "semana" }, { quando: "atrasadas" }, { situacao: "concluidas", quando: "mes" }].forEach((f, i) => seguir($$("a.kpi", el)[i], () => irLista(main, f)));
     seguir($("[data-sem-prazo]", el), () => irLista(main, { quando: "sem" }));
+    seguir($("[data-todas]", el), () => irLista(main, {}));
     $$("[data-filtra]", el).forEach(a => seguir(a, () => irLista(main, { [a.dataset.filtra === "responsavel" ? "resp" : "cat"]: a.dataset.valor })));
     $$("[data-dia]", el).forEach(b => b.onclick = () => abrirDia(main, b.dataset.dia));
     $("#tfAntes", el).onclick = () => { ui.semanas -= 4; desenhar(main); };
@@ -450,7 +453,7 @@
 
   // ───────── Fechamento do mês ─────────
   // Todo mês, as mesmas tarefas para cada cliente: relatório até o dia 5 (quem recebe vem de Envios e pagamentos),
-  // NF e/ou boleto no dia da regra (NFs e cobranças). Ex.: Prisma = relatório + NF + boleto; Valência = relatório + NFs.
+  // NF e/ou boleto no dia da regra (NFs e cobranças). Ex.: Delta = relatório + NF + boleto; Verde = relatório + NFs.
   // Cada tarefa leva a chave mês|tipo|id em origem_id, para não criar a mesma duas vezes.
   const DIA_RELATORIO = 5;
   // A partir do dia 20, o fechamento da vez já é o do mês que vem (para estar pronto antes do dia 5).

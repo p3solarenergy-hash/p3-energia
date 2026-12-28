@@ -1,5 +1,5 @@
 // Gerador de propostas comerciais da P3 Energy: carregador EV, energia solar e solar com bateria.
-// Segue os modelos da P3 (Thiago Nunes / Multicampo / Roberto Daher para solar; Cacau Show / Hotel JK / Sanambi para EV),
+// Segue os modelos da P3,
 // sempre com a marca P3 Energy (nunca "P3 Recharge"). A proposta é um conjunto de páginas 16:9 que vira PDF pela impressão.
 (function () {
   "use strict";

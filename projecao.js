@@ -27,7 +27,7 @@
   const PCT_FIOB = { 2023: 0.15, 2024: 0.30, 2025: 0.45, 2026: 0.60, 2027: 0.75, 2028: 0.90 };
   const pctFioB = ano => PCT_FIOB[ano] != null ? PCT_FIOB[ano] : (ano < 2023 ? 0 : 0.9);
   const MINIMO = { monofasico: 30, bifasico: 50, trifasico: 100 };
-  // Fio B Copel B3 sem tributos, tirado da fatura GD II da Torre Valencia (TUSD 0,457170 × crédito 0,328431, 60%).
+  // Fio B Copel B3 sem tributos, tirado da fatura GD II da Torre Verde (TUSD 0,457170 × crédito 0,328431, 60%).
   const FIOB_PADRAO = { valor: 0.214565, fonte: "fatura GD II Copel de ago/2026 (tarifa vigente desde jun/2026)" };
 
   // Como ler cada campo digitado: em "dinheiro" 6.000 é seis mil; em "medida" (kWp, %, R$/kWh) 5.445 é 5,445.
