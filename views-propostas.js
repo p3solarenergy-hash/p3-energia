@@ -770,7 +770,7 @@
   const numerosOpcoes = d => [...new Set(String(d.opcoes_de || "").toUpperCase().match(/P3-\d{4}-\d{3}/g) || [])];
   const nomeOpcao = (o, d) => String(d.opcao_nome || "").trim() || String(d.cliente || "").split(" · ").slice(1).join(" · ").trim() || o.numero || "Opção";
   // Nome comprido no título da página: letra menor, para caber numa linha e não empurrar o texto até o rodapé.
-  const tituloOpcao = (o, d) => { const nome = nomeOpcao(o, d); return nome.length > 42 ? `<span style="font-size:${nome.length > 64 ? 32 : 42}px">${esc(nome)}</span>` : esc(nome); };
+  const tituloOpcao = (o, d) => { const nome = nomeOpcao(o, d); return nome.length > 36 ? `<span style="font-size:${Math.max(26, Math.floor(2250 / nome.length))}px">${esc(nome)}</span>` : esc(nome); };
   const opcoesDe = p => (p._opcoes || []).filter(o => o && (o.tipo === "solar" || o.tipo === "bateria") && !soBateria(o));
   async function carregarOpcoes(p) {
     const nums = numerosOpcoes(dadosDe(p)).filter(x => x !== p.numero);
