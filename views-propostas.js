@@ -65,7 +65,7 @@
       ucs: [], demanda_kw: 0, tar_demanda: "", consumo_fp: 0, consumo_p: 0, tar_fp: "", tar_p: "", fio_fp: "", fio_p: "", te_fp: "", te_p: "",
       garantia_modulo: "12 anos contra defeito de fabricação e 25 anos de garantia de performance", garantia_inversor: "10 anos contra defeito de fabricação",
       valor_equip: 0, valor_impl: 0, avista: "", parcelas: "3, 6, 12", juros_parcela: 3, prazo: "2 meses",
-      // Pagamento separado (como na proposta da Multicampo): cada parte com seu à vista e seu parcelado, e tudo junto.
+      // Pagamento separado: cada parte com seu à vista e seu parcelado, e tudo junto.
       pag_separado: true, pag_junto: true,
       avista_equip: "", parcelas_equip: "3, 6, 12", juros_equip: 3,
       avista_bat: "", parcelas_bat: "3, 6, 12", juros_bat: 3,
@@ -339,7 +339,7 @@
 
   // ───────── cálculos ─────────
   // Conta com solar: o que não é compensado paga a tarifa cheia (inclui a taxa mínima da ligação); o compensado
-  // ainda paga o fio B e encargos (Lei 14.300). Ex. Multicampo: 1.244 kWh, R$ 1.287, trifásico, 14% → ~R$ 269.
+  // ainda paga o fio B e encargos (Lei 14.300).
   // ───────── economia pela Lei 14.300/2022 e REN ANEEL 1.059/2023 ─────────
   // Fio B (TUSD de remuneração da rede) sobre a energia COMPENSADA, em escalonamento para GD II (conexão a partir de 2023):
   // 15% em 2023, 30% em 2024, 45% em 2025, 60% em 2026, 75% em 2027, 90% em 2028 e 100% a partir de 2029.

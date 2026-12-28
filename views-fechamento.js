@@ -65,12 +65,16 @@
   // Situação do mês calculada pelos passos dos cards (não é gravada). Enquanto os dados dos cards não chegam, mostra a
   // que veio com a usina e corrige na própria tela quando chegarem.
   let cardsDaVez = new Map();
-  function situacaoDe(comp, usinaId, gravada) {
-    if (!dados.carregado) return gravada || "aberto";
+  function cardsJa(comp) {
     if (!cardsDaVez.size) setTimeout(() => { cardsDaVez = new Map(); }, 0);
     if (!cardsDaVez.has(comp)) cardsDaVez.set(comp, cardsDo(comp));
-    return FC.situacaoDaUsina(cardsDaVez.get(comp), usinaId, gravada);
+    return cardsDaVez.get(comp);
   }
+  const situacaoDe = (comp, usinaId, gravada) => dados.carregado ? FC.situacaoDaUsina(cardsJa(comp), usinaId, gravada) : gravada || "aberto";
+  // Usina sem card de cobrança no mês não tem passos: a situação dela continua sendo escolhida à mão.
+  const semCobranca = (comp, usinaId) => dados.carregado && !cardsJa(comp).some(c => c.tipo === "cobranca" && c.usina_ids.includes(usinaId));
+  const situacaoNoCard = (comp, us, gravada) => semCobranca(comp, us.id)
+    ? `<select data-status="${esc(us.id)}" aria-label="Situação de ${esc(us.nome)}" style="width:auto">${opts(Object.entries(P3.STATUS).map(([k, [l]]) => [k, l]), gravada || "aberto")}</select>` : P3.situacaoHtml(comp, us.id, gravada);
   let esperando = false;
   P3.situacaoHtml = (comp, usinaId, gravada) => {
     if (!dados.carregado && !esperando) {
@@ -81,7 +85,7 @@
   };
   function rateioHtml(us, r, comp) {
     const topo = `<div class="inline" style="justify-content:space-between;margin:10px 0 8px"><span><b>${ver.usina(us.id)}</b><small class="muted" style="display:block">${ver.dono(us.dono_id)} · contrato ${fmt.brl(us.arrendamento_mensal)}/mês · geradora ${esc({ cliente: "paga pelo cliente", dono: "paga pelo dono", p3: "paga pela P3" }[us.geradora_paga_por || "cliente"])}</small></span>
-      <span class="inline" style="gap:6px">${r ? P3.situacaoHtml(comp, us.id, r.status) : ""}<button class="btn sm" data-ajustar="${esc(us.id)}">Ajustar mês</button></span></div>`;
+      <span class="inline" style="gap:6px">${r ? situacaoNoCard(comp, us, r.status) : ""}<button class="btn sm" data-ajustar="${esc(us.id)}">Ajustar mês</button></span></div>`;
     if (!r) return `${topo}<p class="muted" style="margin:0">Sem arrendamento nem faturas em ${esc(fmt.mes(comp))}.</p>`;
     const comGer = r.valorGeradora && r.geradoraPagaPor === "cliente";
     const fatura = x => {
