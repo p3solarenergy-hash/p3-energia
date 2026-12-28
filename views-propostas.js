@@ -601,39 +601,45 @@
   const calc = p => p.tipo === "ev" ? calcEv(dadosDe(p)) : p.tipo === "gestao" ? calcGestao(dadosDe(p)) : p.tipo === "manutencao" ? calcManut(dadosDe(p)) : p.tipo === "analisador" ? calcAnalisador(dadosDe(p)) : soBateria(p) ? calcSoBateria(dadosDe(p)) : calcSolar(dadosDe(p), p.tipo);
 
   // ───────── a proposta (HTML das páginas) ─────────
-  const LOGO = (cor1, cor2) => `<svg class="logo" viewBox="129 169 1743 757" role="img" aria-label="P3 Energy"><path fill="${cor1}" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path fill="${cor2}" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect fill="${cor2}" x="1061" y="461" width="636" height="162"/><text fill="${cor1}" x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg>`;
+  // Identidade P3 (28/12/2026): Floresta #2a381b, Osso #f6f5f0, Lima #92ac2a, Oliva #779246; Barlow Condensed e Barlow; cantos retos.
+  const LOGO = (cor1, cor2) => `<svg class="logo" viewBox="0 0 2452 1066" role="img" aria-label="P3 Energy"><path fill="${cor1}" d="M0 0H1217V642H269V413H969V204H221V1066H0Z"/><path fill="${cor2}" d="M1300 0H2452V1066H1300V850H2256V204H1300ZM1300 413H2208V642H1300Z"/><path fill="${cor1}" d="M301 946L301 872L388 872L388 850L290 850L287 850L284 851L282 853L280 856L279 858L279 861L279 1055L279 1058L280 1060L282 1063L284 1065L287 1066L290 1066L391 1066L391 1044L301 1044L301 968L366 968L366 946ZM539 1060L541 1062L543 1064L546 1066L549 1066L557 1066L560 1065L562 1063L564 1060L565 1058L565 1055L565 850L543 850L543 1017L466 856L464 854L462 852L459 850L456 850L447 850L444 850L442 851L439 853L437 856L436 858L436 861L436 1066L458 1066L458 891ZM646 946L646 872L733 872L733 850L635 850L632 850L630 851L627 853L625 856L624 858L624 861L624 1055L624 1058L625 1060L627 1063L630 1065L632 1066L635 1066L736 1066L736 1044L646 1044L646 968L711 968L711 946ZM882 1066L907 1066L847 965L864 965L869 964L877 961L882 958L887 955L893 949L896 943L899 939L902 931L903 926L903 921L903 891L902 884L899 876L896 872L894 867L889 863L886 859L881 857L877 854L872 852L867 851L858 850L792 850L789 850L786 851L784 853L782 856L781 858L781 861L781 1066L803 1066L803 965L822 965ZM861 872L863 873L868 874L872 877L876 881L877 883L879 885L880 890L881 895L881 923L880 925L879 930L876 934L872 938L868 941L863 942L861 943L803 943L803 872ZM1086 894L1085 886L1083 880L1079 872L1076 866L1070 860L1064 857L1056 853L1050 851L1041 850L1000 850L991 851L986 852L981 854L976 857L969 863L965 866L962 871L959 876L957 881L955 889L955 894L955 1025L956 1030L957 1035L959 1040L962 1044L964 1049L968 1052L971 1056L976 1059L980 1061L985 1063L991 1065L996 1066L1042 1066L1050 1065L1055 1064L1061 1061L1065 1059L1072 1053L1077 1049L1079 1044L1083 1036L1085 1030L1086 1022L1086 966L1086 963L1085 960L1083 958L1080 956L1078 955L1075 955L1019 955L1019 977L1064 977L1064 1021L1063 1026L1062 1031L1059 1035L1055 1039L1053 1040L1051 1042L1046 1043L1041 1044L997 1044L992 1043L988 1040L984 1037L982 1035L981 1033L978 1029L977 1024L977 1021L977 895L978 890L979 885L981 883L984 879L988 876L992 873L997 872L1041 872L1044 872L1049 873L1053 876L1057 879L1060 883L1063 887L1064 892L1064 895L1064 917L1086 917ZM1188 949L1137 850L1112 850L1177 976L1177 1066L1199 1066L1199 976L1264 850L1239 850Z"/></svg>`;
   const CSS = `
-    :root{--esc:#22301a;--ver:#4f6337;--lim:#a8c23c;--off:#f3f4ee;--txt:#1d2617;--mut:#5f6858;--lin:#dde1d4}
-    *{box-sizing:border-box} html,body{margin:0;padding:0} body{font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:var(--txt);-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .slide{position:relative;width:1440px;height:810px;overflow:hidden;background:var(--off);padding:64px 84px;page-break-after:always;break-after:page}
-    .slide.dark{background:var(--esc);color:#eef0e8} .slide.dark .mut{color:#b9c1ae}
-    .kicker{letter-spacing:.3em;font-size:14px;font-weight:700;color:var(--ver);text-transform:uppercase} .dark .kicker{color:var(--lim)}
-    h1,h2{font-family:'Arial Narrow','Roboto Condensed','Segoe UI',sans-serif;font-stretch:condensed;text-transform:uppercase;font-weight:800;margin:10px 0 0;line-height:1}
-    h1{font-size:76px} h2{font-size:46px;max-width:1080px} h3{font-size:20px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.04em}
-    .traco{width:56px;height:4px;background:var(--lim);margin:22px 0 26px}
-    .logo{position:absolute;top:52px;right:84px;width:118px;height:auto} .capa .logo{position:static;width:280px}
-    .pg{position:absolute;right:84px;bottom:32px;font-size:13px;letter-spacing:.2em;color:var(--mut)} .dark .pg{color:#9aa58d}
-    .rod{position:absolute;left:84px;bottom:32px;font-size:13px;color:var(--mut);letter-spacing:.06em} .dark .rod{color:#9aa58d}
+    @font-face{font-family:"Barlow";src:url("fontes/barlow-400.woff2") format("woff2");font-weight:400;font-display:swap}
+    @font-face{font-family:"Barlow";src:url("fontes/barlow-500.woff2") format("woff2");font-weight:500;font-display:swap}
+    @font-face{font-family:"Barlow";src:url("fontes/barlow-600.woff2") format("woff2");font-weight:600;font-display:swap}
+    @font-face{font-family:"Barlow";src:url("fontes/barlow-700.woff2") format("woff2");font-weight:700;font-display:swap}
+    @font-face{font-family:"Barlow Condensed";src:url("fontes/barlow-condensed-600.woff2") format("woff2");font-weight:600 800;font-display:swap}
+    :root{--esc:#2a381b;--ver:#5a6f35;--lim:#92ac2a;--off:#f6f5f0;--txt:#1b2412;--mut:#5f6858;--lin:#dedfd2;--cond:'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif}
+    *{box-sizing:border-box} html,body{margin:0;padding:0} body{font-family:Barlow,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:var(--txt);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .slide{position:relative;width:1440px;height:810px;overflow:hidden;background:var(--off);padding:44px 84px 60px;page-break-after:always;break-after:page}
+    .slide.dark{background:var(--esc);color:#f6f5f0} .slide.dark .mut{color:#c3cab0}
+    .kicker{font-size:20px;line-height:1.2;font-weight:500;color:var(--ver)} .dark .kicker{color:#c3cab0}
+    h1,h2{font-family:var(--cond);font-weight:600;margin:6px 0 0;line-height:1}
+    h1{font-size:124px;line-height:.9} h2{font-size:60px;max-width:1080px} h3{font-family:var(--cond);font-weight:600;font-size:27px;line-height:1.1;margin:0 0 10px}
+    .traco{width:72px;height:8px;background:var(--lim);margin:14px 0 20px}
+    .logo{position:absolute;top:48px;right:84px;width:128px;height:auto} .capa .logo{position:static;width:260px;display:block} .capa .pg{display:none} .capa h1+.traco{margin-top:26px}
+    .pg{position:absolute;right:84px;bottom:30px;font-size:14px;color:var(--mut)} .dark .pg{color:#c3cab0}
+    .rod{position:absolute;left:84px;bottom:30px;font-size:14px;color:var(--mut)} .dark .rod{color:#c3cab0}
     .mut{color:var(--mut)} p{font-size:21px;line-height:1.5;margin:0 0 14px}
     .grid{display:grid;gap:22px} .g2{grid-template-columns:1fr 1fr} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)}
-    .card{background:#fff;border:1px solid var(--lin);border-radius:8px;padding:24px 28px;font-size:18px;line-height:1.45} .dark .card{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12)}
-    .card small{display:block;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);font-weight:700;margin-bottom:10px} .dark .card small{color:#b9c1ae}
-    .card b.big{font-size:40px;font-weight:800;display:block;line-height:1.05;margin-bottom:4px}
-    .card.lim{background:var(--lim);border-color:var(--lim);color:var(--esc)} .card.lim small{color:var(--esc)}
-    .card.esc{background:var(--esc);border-color:var(--esc);color:#fff} .card.esc small{color:var(--lim)}
+    .card{background:#fff;border:1px solid var(--lin);padding:22px 28px;font-size:18px;line-height:1.45} .dark .card{background:#3a4c27;border-color:#3a4c27}
+    .card small{display:block;font-size:16px;color:var(--mut);font-weight:500;margin-bottom:8px} .dark .card small{color:#d5dac6}
+    .card b.big{font-family:var(--cond);font-size:50px;font-weight:600;display:block;line-height:1;margin-bottom:6px}
+    .card.lim,.dark .card.lim{background:var(--lim);border-color:var(--lim);color:#1b2412} .card.lim small,.dark .card.lim small,.card.lim .mut{color:#1b2412}
+    .card.esc{background:var(--esc);border-color:var(--esc);color:#fff} .card.esc small{color:#d5dac6}
     .lista{list-style:none;padding:0;margin:0} .lista li{font-size:19px;line-height:1.4;padding:10px 0 10px 32px;border-bottom:1px solid var(--lin);position:relative}
-    .dark .lista li{border-color:rgba(255,255,255,.12)} .lista.x li:before{background:#c0533f} .lista li:before{content:"";position:absolute;left:4px;top:18px;width:13px;height:13px;border-radius:50%;background:var(--lim)}
-    table{border-collapse:collapse;width:100%;font-size:19px} td,th{padding:13px 16px;text-align:left;border-bottom:1px solid var(--lin)} th{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut)}
-    td.n,th.n{text-align:right;white-space:nowrap} tr.tot td{font-weight:800;font-size:23px;border-bottom:0;background:var(--esc);color:#fff}
+    .dark .lista li{border-color:#4d6135} .lista li:before{content:"";position:absolute;left:4px;top:17px;width:14px;height:14px;background:var(--lim)} .lista.x li:before{background:#c0533f} .card.lim .lista li{border-color:#758a22} .card.lim .lista li:before{background:var(--esc)}
+    table{border-collapse:collapse;width:100%;font-size:19px} td,th{padding:13px 16px;text-align:left;border-bottom:1px solid var(--lin)} th{font-size:16px;font-weight:500;color:var(--mut)}
+    td.n,th.n{text-align:right;white-space:nowrap} tr.tot td{font-weight:700;font-size:23px;border-bottom:0;background:var(--esc);color:#fff}
     td small{display:block;font-size:15px;color:var(--mut);margin-top:4px}
-    .stat{border-left:2px solid var(--lim);padding:0 26px} .stat b{font-size:44px;font-weight:300;display:block;white-space:nowrap} .stat span{font-size:15px;color:#b9c1ae}
-    .passo{display:flex;gap:16px;align-items:center;font-size:20px} .passo i{font-style:normal;flex:0 0 44px;height:44px;border-radius:50%;background:var(--lim);color:var(--esc);display:grid;place-items:center;font-weight:800;font-size:17px}
-    .foto{position:absolute;top:0;right:0;bottom:0;width:46%;background-size:cover;background-position:center}
-    .foto:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--esc) 0%,rgba(34,48,26,.35) 40%,rgba(34,48,26,0) 100%)}
-    .cli-logo{max-width:240px;max-height:110px;object-fit:contain;background:#fff;border-radius:8px;padding:10px;margin-top:6px}
-    .nota{font-size:15px;color:var(--mut);margin-top:14px}
+    .stat{border-top:4px solid var(--lim);padding:12px 44px 0 0;margin-right:28px} .stat b{font-family:var(--cond);font-size:54px;line-height:1;font-weight:600;display:block;white-space:nowrap} .stat span{font-size:17px;color:#d5dac6}
+    .passo{display:flex;gap:16px;align-items:center;font-size:20px} .passo i{font-style:normal;flex:0 0 44px;height:44px;background:var(--lim);color:#1b2412;display:grid;place-items:center;font-family:var(--cond);font-weight:600;font-size:24px}
+    .foto{position:absolute;top:0;right:0;bottom:0;width:44%;background-size:cover;background-position:center}
+    .barras{position:absolute;top:0;height:100%;width:auto} 
+    .cli-logo{max-width:240px;max-height:110px;object-fit:contain;background:#fff;padding:10px;margin-top:6px}
+    .nota{font-size:15px;color:var(--mut);margin-top:10px} .dark .nota{color:#c3cab0}
     @page{size:1440px 810px;margin:0}
-    @media screen{body{background:#5d6656;padding:18px 0} .slide{margin:0 auto 18px;box-shadow:0 6px 24px rgba(0,0,0,.25)}}`;
+    @media screen{body{background:#434d3c;padding:18px 0} .slide{margin:0 auto 18px}}`;
 
   function montar(p) {
     const d = dadosDe(p), c = calc(p), v = VENDEDORES[d.vendedor] || VENDEDORES.eduardo;
@@ -642,13 +648,13 @@
     const corpo = paginas.map((pg, i) => pg.replace("{{PG}}", `${String(i + 1).padStart(2, "0")} / ${total}`)).join("");
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Proposta ${esc(p.numero || "")} ${esc(d.cliente || "")}</title><style>${CSS}</style></head><body>${corpo}</body></html>`;
   }
-  const topo = (kicker, titulo, dark) => `${LOGO(dark ? "#eef0e8" : "#22301a", "#a8c23c")}<div class="kicker">${esc(kicker)}</div><h2>${titulo}</h2><div class="traco"></div>`;
-  const pe = d => `<div class="rod">P3 ENERGY${d.cliente ? ` · ${esc(d.cliente.toUpperCase())}` : ""}</div><div class="pg">{{PG}}</div>`;
+  const topo = (kicker, titulo, dark) => `${LOGO(dark ? "#f6f5f0" : "#779246", "#92ac2a")}<div class="kicker">${esc(kicker)}</div><h2>${titulo}</h2><div class="traco"></div>`;
+  const pe = d => `<div class="rod">P3 Energy${d.cliente ? ` · ${esc(d.cliente)}` : ""}</div><div class="pg">{{PG}}</div>`;
   const capa = (p, d, titulo, sub, stats) => `
-    <section class="slide dark capa">${d.foto_capa ? `<div class="foto" style="background-image:url('${d.foto_capa}')"></div>` : ""}
-      <div style="position:relative;max-width:${d.foto_capa ? "760px" : "100%"}">
-        ${LOGO("#eef0e8", "#a8c23c")}
-        <div class="kicker" style="margin-top:56px">${esc(d._kicker || "Proposta comercial")} · ${esc(mesAno(d.data))}${p.numero ? ` · ${esc(p.numero)}` : ""}</div>
+    <section class="slide dark capa">${d.foto_capa ? `<div class="foto" style="background-image:url('${d.foto_capa}')"></div><svg class="barras" style="left:806px" viewBox="0 0 172 810" aria-hidden="true"><path fill="#92ac2a" d="M0 0H172V155H0ZM0 314H135V488H0ZM0 647H172V810H0Z"/></svg>` : `<svg class="barras" style="left:900px" viewBox="0 0 540 810" aria-hidden="true"><path fill="#92ac2a" d="M0 0H540V155H0ZM0 314H540V488H0ZM0 647H540V810H0Z"/></svg>`}
+      <div style="position:relative;max-width:${d.foto_capa ? "690px" : "780px"}">
+        ${LOGO("#f6f5f0", "#92ac2a")}
+        <div class="kicker" style="margin-top:44px;font-size:24px">${esc(d._kicker || "Proposta comercial")} · ${esc(mesAno(d.data))}${p.numero ? ` · ${esc(p.numero)}` : ""}</div>
         <h1>${titulo}</h1><div class="traco"></div>
         <p style="font-size:28px;margin:0">${esc(d.cliente || "Cliente")}</p><p class="mut" style="font-size:19px">${esc(sub)}</p>
         ${d.logo_cliente ? `<img class="cli-logo" src="${d.logo_cliente}" alt="">` : ""}
@@ -661,7 +667,7 @@
         <div><p>Empresa paranaense de energia renovável fundada em 2021, com projetos personalizados em geração distribuída, mercado livre e mobilidade elétrica.</p>
           <p class="mut">Cuidamos de tudo — do planejamento à operação — com atendimento personalizado, equipe técnica especializada e equipamentos dos melhores fabricantes do mundo.</p>
           <div class="grid g2" style="margin-top:30px"><div class="card"><small>Estados</small><b class="big">5</b><span class="mut">PR · MT · MS · SC · SP</span></div><div class="card"><small>Desde</small><b class="big">2021</b><span class="mut">Ano de fundação</span></div></div></div>
-        <div><h3 class="mut" style="font-size:14px;letter-spacing:.2em">Linhas de serviço</h3><ul class="lista">
+        <div><h3 class="mut" style="font-size:18px;font-family:Barlow,'Segoe UI',sans-serif;font-weight:600">Linhas de serviço</h3><ul class="lista">
           <li><b>Energia solar fotovoltaica</b><br><span class="mut" style="font-size:15px">Projeto · Homologação · Instalação · Monitoramento</span></li>
           <li><b>GD compartilhada</b><br><span class="mut" style="font-size:15px">Assinatura de energia · Créditos compartilhados</span></li>
           <li><b>Mercado livre de energia (ACL)</b><br><span class="mut" style="font-size:15px">Migração e gestão para consumidores livres</span></li>
@@ -673,7 +679,7 @@
       <div class="grid ${passos.length > 4 ? "g3" : "g2"}" style="gap:22px 40px;margin-bottom:40px">${passos.map((s, i) => `<div class="passo"><i>${String(i + 1).padStart(2, "0")}</i><span>${esc(s)}</span></div>`).join("")}</div>
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:30px">
         <div><small>P3 Energy · contato</small><p style="margin:0;font-size:21px">${esc(frase)}</p>${d.fechamento ? `<p class="mut" style="margin:8px 0 0;font-size:17px">${esc(d.fechamento)}</p>` : ""}</div>
-        <div style="text-align:right;font-size:19px;line-height:1.6;white-space:nowrap"><b>${esc(v.nome)}</b><br>${esc(v.tel)}<br><span style="color:var(--lim)">${esc(v.email)}</span></div>
+        <div style="text-align:right;font-size:19px;line-height:1.6;white-space:nowrap"><b>${esc(v.nome)}</b><br>${esc(v.tel)}<br><span style="color:#d5dac6">${esc(v.email)}</span></div>
       </div>
       <p class="mut" style="margin-top:20px;font-size:15px">P3 Energy · CNPJ ${CNPJ} · Proposta válida por ${n(d.validade_dias) || 15} dias a partir de ${esc(dataLonga(d.data))}.</p>
       <div class="pg">{{PG}}</div></section>`;
@@ -681,8 +687,8 @@
   function graficoRetorno(c) {
     const W = 1270, H = 270, ult = c.porAno[c.porAno.length - 1].acumulado, max = Math.max(c.investimento, ult, 1), bw = W / c.porAno.length;
     const y = v => H - (v / max) * (H - 16);
-    const barras = c.porAno.map((a, i) => `<rect x="${i * bw + 3}" y="${y(a.acumulado)}" width="${bw - 6}" height="${H - y(a.acumulado)}" rx="3" fill="${c.investimento && a.acumulado >= c.investimento ? "#a8c23c" : "#c9cfbd"}"/>${(i + 1) % 5 === 0 || i === 0 ? `<text x="${i * bw + bw / 2}" y="${H + 22}" font-size="15" text-anchor="middle" fill="#5f6858">ano ${a.ano}</text>` : ""}`).join("");
-    const inv = c.investimento ? `<line x1="0" x2="${W}" y1="${y(c.investimento)}" y2="${y(c.investimento)}" stroke="#22301a" stroke-width="2" stroke-dasharray="8 6"/><text x="6" y="${y(c.investimento) - 8}" font-size="15" fill="#22301a" font-weight="700">Investimento ${brl(c.investimento)}</text>` : "";
+    const barras = c.porAno.map((a, i) => `<rect x="${i * bw + 3}" y="${y(a.acumulado)}" width="${bw - 6}" height="${H - y(a.acumulado)}" fill="${!c.investimento || a.acumulado >= c.investimento ? "#92ac2a" : "#5a6f35"}"/>${(i + 1) % 5 === 0 || i === 0 ? `<text x="${i * bw + bw / 2}" y="${H + 22}" font-size="15" text-anchor="middle" fill="#5f6858">ano ${a.ano}</text>` : ""}`).join("");
+    const inv = c.investimento ? `<line x1="0" x2="${W}" y1="${y(c.investimento)}" y2="${y(c.investimento)}" stroke="#2a381b" stroke-width="2" stroke-dasharray="8 6"/><text x="6" y="${y(c.investimento) - 8}" font-size="15" fill="#2a381b" font-weight="700">Investimento ${brl(c.investimento)}</text>` : "";
     return `<svg viewBox="0 -10 ${W} ${H + 40}" width="100%" height="${H + 40}" role="img" aria-label="Economia acumulada ao longo dos anos">${barras}${inv}</svg>`;
   }
 
@@ -725,7 +731,7 @@
         <div class="card lim"><small>Autonomia${sol ? " · só a bateria" : ""}</small><b class="big">${h1(b.autonomia)} h</b>${b.lista && b.cobre ? `<span>dá conta das ${numx(b.horas)} h de uso das cargas</span>` : !b.lista ? `<span>com as cargas essenciais ligadas</span>` : ""}${sol ? `<span style="display:block;margin-top:12px;padding-top:10px;border-top:1px solid rgba(0,0,0,.18)"><b>Com o solar ajudando</b><br>Luz cai de manhã: <b>${txtAut(sol.manha)}</b><br>Luz cai à noite: <b>${txtAut(sol.noite)}</b></span>` : ""}</div>
       </div>
       <ul class="lista" style="margin-top:28px"><li>Backup automático das cargas essenciais em quedas de energia</li>${comSolar ? "<li>Guarda a sobra do dia para usar à noite e no horário de ponta</li><li>O inversor híbrido gerencia solar, bateria e rede de forma automática</li>" : "<li>Recarrega pela rede e fica pronta para a próxima falta</li><li>Preparada para receber placas solares no futuro, se o inversor híbrido permitir</li>"}</ul>
-      <p class="nota" style="color:#b9c1ae">Autonomia estimada com ${num(UTIL_BAT * 100)}% da capacidade das baterias e ${num(EFIC_INV * 100)}% de eficiência do inversor; varia conforme o consumo real no momento da falta.${sol ? ` Com o solar: ${num(sol.solDia, 1)} kWh por dia em média (${num(sol.kwp, 2)} kWp), sol das 6h às 18h; em dias nublados a autonomia fica mais perto da de só a bateria.` : ""}</p>${pe(d)}</section>`];
+      <p class="nota" style="color:#c3cab0">Autonomia estimada com ${num(UTIL_BAT * 100)}% da capacidade das baterias e ${num(EFIC_INV * 100)}% de eficiência do inversor; varia conforme o consumo real no momento da falta.${sol ? ` Com o solar: ${num(sol.solDia, 1)} kWh por dia em média (${num(sol.kwp, 2)} kWp), sol das 6h às 18h; em dias nublados a autonomia fica mais perto da de só a bateria.` : ""}</p>${pe(d)}</section>`];
     if (k.linhas.length && d.cargas_pdf !== false) {
       const muitas = k.linhas.length > 8, pad = muitas ? "6px 12px" : "9px 14px";
       pgs.push(`<section class="slide">${topo("Dimensionamento do backup", "O que fica ligado quando a energia cai")}
@@ -770,7 +776,7 @@
         <table style="font-size:16px"><tbody>${itens.map(([a, b, x]) => `<tr><td style="padding:7px 12px"><b>${esc(a)}</b><small style="font-size:13px">${esc(b)}</small></td><td class="n" style="padding:7px 12px">${brl(x)}</td></tr>`).join("") || `<tr><td class="mut">Preencha os valores.</td><td></td></tr>`}
           <tr class="tot"><td style="padding:9px 12px">Valor total</td><td class="n" style="padding:9px 12px">${brl(c.investimento)}</td></tr></tbody></table>
       </div>
-      <h3 style="margin:20px 0 10px;font-size:14px;letter-spacing:.16em;color:var(--mut)">Formas de pagamento</h3>
+      <h3 style="margin:14px 0 8px;font-size:18px;font-family:Barlow,'Segoe UI',sans-serif;font-weight:600;color:var(--mut)">Formas de pagamento</h3>
       ${cardsPagamento(fp)}
       <p class="nota" style="margin-top:10px">Tempo de execução: <b>${esc(d.prazo)}</b>. Parcelamento sujeito à aprovação.</p>${pe(d)}</section>`);
     pgs.push(contato(d, v, ["Levantamento das cargas essenciais", "Assinatura do contrato", "Aquisição dos equipamentos", "Montagem do quadro de cargas essenciais", "Instalação e comissionamento", "Teste de falta de energia"], "Estamos prontos para garantir a sua energia."));
@@ -819,9 +825,9 @@
     const fp = formasPagamento(p, d, c);
     if (fp.separado) pgs.push(`<section class="slide">${topo("Investimento", "Condições comerciais")}
       <table style="font-size:18px"><tbody>
-        ${itens.map(([a, b, x]) => `<tr><td style="padding:10px 16px"><b>${esc(a)}</b><small>${esc(b)}</small></td><td class="n" style="padding:10px 16px">${brl(x)}</td></tr>`).join("")}
-        <tr class="tot"><td style="padding:11px 16px">Valor total do projeto</td><td class="n" style="padding:11px 16px">${brl(c.investimento)}</td></tr></tbody></table>
-      <h3 style="margin:20px 0 10px;font-size:14px;letter-spacing:.16em;color:var(--mut)">Formas de pagamento · cada parte separada${fp.mostrarJunto ? " ou o sistema completo" : ""}</h3>
+        ${itens.map(([a, b, x]) => `<tr><td style="padding:6px 16px"><b>${esc(a)}</b><small>${esc(b)}</small></td><td class="n" style="padding:6px 16px">${brl(x)}</td></tr>`).join("")}
+        <tr class="tot"><td style="padding:8px 16px">Valor total do projeto</td><td class="n" style="padding:8px 16px">${brl(c.investimento)}</td></tr></tbody></table>
+      <h3 style="margin:14px 0 8px;font-size:18px;font-family:Barlow,'Segoe UI',sans-serif;font-weight:600;color:var(--mut)">Formas de pagamento · cada parte separada${fp.mostrarJunto ? " ou o sistema completo" : ""}</h3>
       ${cardsPagamento(fp)}
       <p class="nota" style="margin-top:10px">Tempo de execução: <b>${esc(d.prazo)}</b>. ${esc(d.pagamento_obs || "")} Parcelamento sujeito à aprovação.</p>${pe(d)}</section>`);
     else pgs.push(`<section class="slide">${topo("Investimento", "Condições comerciais")}
@@ -835,7 +841,7 @@
           ${fp.junto.parcelas.length ? `<div class="card"><small>Parcelado</small>${fp.junto.parcelas.map(x => `<div style="font-size:21px;padding:3px 0">${x.q}× <b>${brl(x.valor)}</b></div>`).join("")}<span class="mut" style="font-size:15px">sujeito à aprovação</span></div>` : ""}
         </div>
       </div>${pe(d)}</section>`);
-    if (d.layout_img) pgs.push(`<section class="slide">${topo("Implantação", "Layout projetado")}<div style="position:absolute;left:84px;right:84px;top:220px;bottom:70px;background:#fff url('${d.layout_img}') center/contain no-repeat;border:1px solid var(--lin);border-radius:8px"></div>${pe(d)}</section>`);
+    if (d.layout_img) pgs.push(`<section class="slide">${topo("Implantação", "Layout projetado")}<div style="position:absolute;left:84px;right:84px;top:220px;bottom:70px;background:#fff url('${d.layout_img}') center/contain no-repeat;border:1px solid var(--lin)"></div>${pe(d)}</section>`);
     pgs.push(contato(d, v, ["Validação do projeto executivo", "Assinatura do contrato", "Homologação na concessionária", "Aquisição dos equipamentos", "Instalação e comissionamento", "Vistoria e conexão à rede"], "Estamos prontos para dar início ao seu projeto de energia."));
     return pgs;
   }
@@ -857,7 +863,7 @@
     const separado = !!d.pag_separado && grupos.length > 1;
     return { grupos, junto, separado, mostrarJunto: !separado || d.pag_junto !== false };
   }
-  const cardPagamento = (g, destaque) => `<div class="card ${destaque ? "lim" : ""}" style="padding:20px 22px"><small>${esc(g.nome)}${!g.junto ? ` · ${brl(g.valor)}` : ""}</small>
+  const cardPagamento = (g, destaque) => `<div class="card ${destaque ? "lim" : ""}" style="padding:16px 22px"><small>${esc(g.nome)}${!g.junto ? ` · ${brl(g.valor)}` : ""}</small>
     <b class="big" style="font-size:30px;white-space:nowrap">${brl(g.avista)}</b><span ${destaque ? "" : 'class="mut"'} style="font-size:15px">à vista${g.avista < g.valor ? ` · desconto de ${brl(g.valor - g.avista)}` : ""}</span>
     ${g.parcelas.length ? `<div style="margin-top:10px;font-size:18px;line-height:1.55">${g.parcelas.map(x => `ou ${x.q}× <b>${brl(x.valor)}</b>`).join("<br>")}</div>` : ""}</div>`;
   const cardsPagamento = fp => { const cards = [...(fp.separado ? fp.grupos.map(g => cardPagamento(g, false)) : []), ...(fp.mostrarJunto ? [cardPagamento(fp.junto, true)] : [])]; return `<div class="grid" style="grid-template-columns:repeat(${cards.length},1fr);gap:16px">${cards.join("")}</div>`; };
@@ -883,7 +889,7 @@
           <p class="nota">A implantação contempla montagem, interligação elétrica, proteção, configuração inicial, testes e comissionamento.</p></div>
       </div>${pe(d)}</section>`);
     if (d.justificativa) pgs.push(`<section class="slide">${topo("Solução técnica", esc(d.justificativa_titulo || "Por que esta solução"))}
-      <div style="columns:2;column-gap:56px">${linhas(d.justificativa).map(l => /^[-•]/.test(l) ? `<p style="font-size:18px;margin:0 0 7px;padding-left:22px;position:relative;break-inside:avoid"><span style="position:absolute;left:0;color:var(--ver)">●</span>${esc(l.replace(/^[-•]\s*/, ""))}</p>` : `<p style="font-size:18px;margin:8px 0 8px;break-inside:avoid"><b>${esc(l)}</b></p>`).join("")}</div>${pe(d)}</section>`);
+      <div style="columns:2;column-gap:56px">${linhas(d.justificativa).map(l => /^[-•]/.test(l) ? `<p style="font-size:18px;margin:0 0 7px;padding-left:22px;position:relative;break-inside:avoid"><span style="position:absolute;left:0;color:var(--lim)">■</span>${esc(l.replace(/^[-•]\s*/, ""))}</p>` : `<p style="font-size:18px;margin:8px 0 8px;break-inside:avoid"><b>${esc(l)}</b></p>`).join("")}</div>${pe(d)}</section>`);
     if (d.operacao) pgs.push(`<section class="slide dark">${topo("Operação de recarga", "Controle operacional", true)}
       <p style="max-width:1080px">A operação é gerida pela P3, com controle dos carregadores, monitoramento remoto, suporte técnico e acompanhamento das sessões de recarga. A cobrança pelo aplicativo organiza o uso, registra os pagamentos e gera relatórios de desempenho, receita e demanda.</p>
       <div class="grid g2" style="gap:56px;margin-top:16px">
@@ -933,9 +939,9 @@
       ${(obj.length ? obj : [`A P3 assume a operação da recarga: contrata a plataforma, cuida da cobrança e acompanha o dia a dia. O cliente não contrata nem paga nada disso à parte.`]).map(l => `<p style="max-width:1080px">${esc(l)}</p>`).join("")}
       <div class="grid g2" style="margin-top:26px">${itens.map(([t, x]) => `<div class="card"><h3 style="color:var(--lim);${x ? "" : "margin:0"}">${esc(t)}</h3>${esc(x)}</div>`).join("")}</div>${pe(d)}</section>`);
     pgs.push(`<section class="slide">${topo("Valores", "Como o faturamento se divide")}
-      <div style="display:flex;height:120px;border-radius:8px;overflow:hidden;margin-bottom:30px">
-        ${c.taxa ? `<div style="flex:${c.taxa} 0 190px;background:var(--lim);color:var(--esc);padding:20px 24px"><b style="font-size:40px;line-height:1;display:block">${pct(c.taxa)}</b><span style="font-size:17px">P3 Energy</span></div>` : ""}
-        ${c.cliente ? `<div style="flex:${c.cliente} 0 190px;background:var(--esc);color:#fff;padding:20px 24px"><b style="font-size:40px;line-height:1;display:block">${pct(c.cliente)}</b><span style="font-size:17px">${esc(cli)}</span></div>` : ""}
+      <div style="display:flex;height:120px;overflow:hidden;margin-bottom:30px">
+        ${c.taxa ? `<div style="flex:${c.taxa} 0 190px;background:var(--lim);color:var(--esc);padding:20px 24px"><b style="font-family:var(--cond);font-weight:600;font-size:48px;line-height:1;display:block">${pct(c.taxa)}</b><span style="font-size:17px">P3 Energy</span></div>` : ""}
+        ${c.cliente ? `<div style="flex:${c.cliente} 0 190px;background:var(--esc);color:#fff;padding:20px 24px"><b style="font-family:var(--cond);font-weight:600;font-size:48px;line-height:1;display:block">${pct(c.cliente)}</b><span style="font-size:17px">${esc(cli)}</span></div>` : ""}
       </div>
       <div class="grid g2" style="gap:44px">
         <div>${c.exemplo ? `<h3>Exemplo: ${brl(c.exemplo)} em recargas</h3><table><tbody>
@@ -1004,7 +1010,7 @@
           ${d.srv_limpeza ? `<tr><td><b>Limpeza dos módulos</b><small>avulsa, ${Math.round(c.mod)} módulos</small></td><td class="n"><b style="font-size:24px">${brl(c.limpezaPreco)}</b></td></tr>` : ""}
           ${d.srv_visita ? `<tr><td><b>Visita técnica / laudo</b><small>avulsa, com relatório</small></td><td class="n"><b style="font-size:24px">${brl(c.visitaPreco)}</b></td></tr>` : ""}
         </tbody></table>
-        ${d.srv_preventiva ? `<h3 style="margin:22px 0 10px;font-size:15px;letter-spacing:.14em;color:var(--mut)">Escolha a forma de pagamento da preventiva</h3>
+        ${d.srv_preventiva ? `<h3 style="margin:22px 0 10px;font-size:18px;font-family:Barlow,'Segoe UI',sans-serif;font-weight:600;color:var(--mut)">Escolha a forma de pagamento da preventiva</h3>
         <div class="grid g${formas.length}" style="gap:14px">${formas.map((f, i) => `<div class="card ${i === 0 ? "lim" : ""}"><small>${esc(f.rot)}</small><b class="big" style="white-space:nowrap;font-size:${formas.length > 2 ? 29 : 36}px">${esc(f.valor)}</b><span ${i ? 'class="mut"' : ""}>${esc(f.sub)}</span></div>`).join("")}</div>` : ""}
         <p class="nota">Valores para uma visita por ano. Deslocamentos e limpezas adicionais são orçados à parte.</p></div>
       </div>${pe(d)}</section>`);
@@ -1820,7 +1826,7 @@
   let ajuste = null;
   const aoRedimensionar = fn => { if (ajuste) window.removeEventListener("resize", ajuste); ajuste = fn; window.addEventListener("resize", fn); };
   // Peças do visual da P3 usadas também pelos relatórios técnicos (views-laudos.js).
-  const imprimirHtml = (html, titulo) => { const f = document.createElement("iframe"); f.style.cssText = "position:fixed;width:0;height:0;border:0;left:-9999px"; f.onload = () => { const t = document.title; document.title = titulo; f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => { document.title = t; f.remove(); }, 60000); }; f.srcdoc = html; document.body.appendChild(f); };
+  const imprimirHtml = (html, titulo) => { const f = document.createElement("iframe"); f.style.cssText = "position:fixed;width:0;height:0;border:0;left:-9999px"; f.onload = async () => { try { await f.contentDocument.fonts.ready; } catch (e) { /* segue sem esperar a fonte */ } const t = document.title; document.title = titulo; f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => { document.title = t; f.remove(); }, 60000); }; f.srcdoc = html; document.body.appendChild(f); };
   window.P3_PROPOSTA = { montar, calcSolar, calcEv, calc, dadosDe, textoWhats, vencida, leve, criarNumerado, visual: { aoRedimensionar, CSS, LOGO, topo, pe, capa, contato, empresa, imagem, imprimirHtml, VENDEDORES, CNPJ, dataLonga, mesAno, numx, num, linhas, hoje } };
   window.P3.register("propostas", { render });
 })();
