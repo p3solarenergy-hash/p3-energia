@@ -615,7 +615,7 @@
     .card.esc{background:var(--esc);border-color:var(--esc);color:#fff} .card.esc small{color:#d5dac6}
     .lista{list-style:none;padding:0;margin:0} .lista li{font-size:19px;line-height:1.4;padding:10px 0 10px 32px;border-bottom:1px solid var(--lin);position:relative}
     .dark .lista li{border-color:#4d6135} .lista li:before{content:"";position:absolute;left:4px;top:17px;width:14px;height:14px;background:var(--lim)} .lista.x li:before{background:#c0533f} .card.lim .lista li{border-color:#758a22} .card.lim .lista li:before{background:var(--esc)}
-    table{border-collapse:collapse;width:100%;font-size:19px} td,th{padding:13px 16px;text-align:left;border-bottom:1px solid var(--lin)} th{font-size:16px;font-weight:500;color:var(--mut)}
+    table{border-collapse:collapse;width:100%;font-size:19px} td,th{padding:9px 16px;text-align:left;border-bottom:1px solid var(--lin)} th{font-size:16px;font-weight:500;color:var(--mut)}
     td.n,th.n{text-align:right;white-space:nowrap} tr.tot td{font-weight:700;font-size:23px;border-bottom:0;background:var(--esc);color:#fff}
     td small{display:block;font-size:15px;color:var(--mut);margin-top:4px}
     .stat{border-top:4px solid var(--lim);padding:12px 44px 0 0;margin-right:28px} .stat b{font-family:var(--cond);font-size:54px;line-height:1;font-weight:600;display:block;white-space:nowrap} .stat span{font-size:17px;color:#d5dac6}
@@ -623,7 +623,7 @@
     .foto{position:absolute;top:0;right:0;bottom:0;width:44%;background-size:cover;background-position:center}
     .barras{position:absolute;top:0;height:100%;width:auto} 
     .cli-logo{max-width:240px;max-height:110px;object-fit:contain;background:#fff;padding:10px;margin-top:6px}
-    .nota{font-size:15px;color:var(--mut);margin-top:14px} .dark .nota{color:#c3cab0}
+    .nota{font-size:15px;color:var(--mut);margin-top:10px} .dark .nota{color:#c3cab0}
     @page{size:1440px 810px;margin:0}
     @media screen{body{background:#434d3c;padding:18px 0} .slide{margin:0 auto 18px}}`;
 
