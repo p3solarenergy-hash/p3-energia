@@ -40,7 +40,8 @@
   const dataLonga = iso => { const [a, m, d] = String(iso || hoje()).split("-").map(Number); return `${d} de ${MESES[m - 1]} de ${a}`; };
   const mesAno = iso => { const [a, m] = String(iso || hoje()).split("-").map(Number); return `${MESES[m - 1]} ${a}`; };
 
-  const TIPOS = { solar: "Energia solar", bateria: "Bateria (com ou sem solar)", ev: "Carregador EV", manutencao: "Manutenção", analisador: "Analisador de energia" };
+  const TIPOS = { solar: "Energia solar", bateria: "Bateria (com ou sem solar)", ev: "Carregador EV", manutencao: "Manutenção", analisador: "Analisador de energia", arrendamento: "Arrendamento de usina" };
+  const AR = window.P3_ARREND; // proposta de arrendamento (nasce da Projeção)
   const STATUS = { rascunho: ["Rascunho", ""], enviada: ["Enviada", "info"], aceita: ["Aceita", "ok"], executada: ["Executada", "ok"], recusada: ["Recusada", "bad"] };
   const VENDEDORES = {
     eduardo: { nome: "Eduardo Berger Prochet", tel: "(43) 98861-7800", email: "eduardo@p3energy.com.br" },
@@ -115,6 +116,7 @@
     resp_p3: "Instalação das garras de tensão e dos TCs no quadro, com segurança (NR-10)\nConfiguração do analisador e conferência das leituras\nRetirada do equipamento ao fim da medição\nExportação dos dados e relatório técnico com a análise",
     resp_cliente: "Acesso seguro ao quadro elétrico no dia da instalação e da retirada\nGuarda do equipamento no local durante a medição (responde por dano, furto ou perda)\nNão desligar nem mexer no analisador durante a medição\nInformar a rotina de funcionamento dos equipamentos no período"
   };
+  PADRAO.arrendamento = AR ? AR.PADRAO : {};
   PADRAO.bateria = { ...PADRAO.solar, bat_qtd: 1, bat_kwh: 10, bat_modelo: "Bateria de lítio LiFePO4", inv_hibrido: "Inversor híbrido", carga_critica_kw: 2, valor_bateria: 0, bat_garantia: "10 anos ou 6.000 ciclos", cargas: [], cargas_pdf: true,
     // bat_modo: "solar" = solar + bateria; "bateria" = só bateria (sem solar); "ambas" = as duas opções na mesma proposta.
     bat_modo: "solar", valor_impl_bat: 0 };
@@ -584,7 +586,7 @@
     const custoTotal = r2(linhas.reduce((s, l) => s + l.custo, 0) + imposto); // custos + imposto sobre a venda
     return { custoDia, diariaCalc, tab, porEquip, eqs, un, qtd, dias, visitas, visitasAuto, visitaCusto, visitaPreco, horasRel, linhas, investimento, custoTotal, imposto, lucro: r2(investimento - custoTotal) };
   }
-  const calc = p => p.tipo === "ev" ? calcEv(dadosDe(p)) : p.tipo === "manutencao" ? calcManut(dadosDe(p)) : p.tipo === "analisador" ? calcAnalisador(dadosDe(p)) : soBateria(p) ? calcSoBateria(dadosDe(p)) : calcSolar(dadosDe(p), p.tipo);
+  const calc = p => p.tipo === "arrendamento" ? AR.calc(dadosDe(p)) : p.tipo === "ev" ? calcEv(dadosDe(p)) : p.tipo === "manutencao" ? calcManut(dadosDe(p)) : p.tipo === "analisador" ? calcAnalisador(dadosDe(p)) : soBateria(p) ? calcSoBateria(dadosDe(p)) : calcSolar(dadosDe(p), p.tipo);
 
   // ───────── a proposta (HTML das páginas) ─────────
   const LOGO = (cor1, cor2) => `<svg class="logo" viewBox="129 169 1743 757" role="img" aria-label="P3 Energy"><path fill="${cor1}" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path fill="${cor2}" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect fill="${cor2}" x="1061" y="461" width="636" height="162"/><text fill="${cor1}" x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg>`;
@@ -623,7 +625,7 @@
 
   function montar(p) {
     const d = dadosDe(p), c = calc(p), v = VENDEDORES[d.vendedor] || VENDEDORES.eduardo;
-    const paginas = p.tipo === "ev" ? paginasEv(p, d, c, v) : p.tipo === "manutencao" ? paginasManut(p, d, c, v) : p.tipo === "analisador" ? paginasAnalisador(p, d, c, v) : paginasSolar(p, d, c, v);
+    const paginas = p.tipo === "arrendamento" ? AR.paginas(p, d, c, v, { topo, pe, capa, empresa, contato }) : p.tipo === "ev" ? paginasEv(p, d, c, v) : p.tipo === "manutencao" ? paginasManut(p, d, c, v) : p.tipo === "analisador" ? paginasAnalisador(p, d, c, v) : paginasSolar(p, d, c, v);
     const total = String(paginas.length).padStart(2, "0");
     const corpo = paginas.map((pg, i) => pg.replace("{{PG}}", `${String(i + 1).padStart(2, "0")} / ${total}`)).join("");
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Proposta ${esc(p.numero || "")} ${esc(d.cliente || "")}</title><style>${CSS}</style></head><body>${corpo}</body></html>`;
@@ -1090,6 +1092,7 @@
       if (linhas(d.exclusos).length) msg.push("", `Não inclui: ${linhas(d.exclusos).map(x => x.charAt(0).toLowerCase() + x.slice(1)).join("; ")}.`);
       if (d.srv_preventiva && c.economiaAnual) msg.push("", `O sistema economiza cerca de ${brl(c.economiaAnual)} por ano. A manutenção mantém essa economia, evita paradas e prolonga a vida útil dos equipamentos.`);
     }
+    if (p.tipo === "arrendamento") msg.push(...AR.whats(d, c, nr, para));
     if (p.tipo === "analisador") {
       msg.push(`Segue em anexo a proposta${nr} de análise de energia${para} 📊`, "",
         `*Como funciona*`,
@@ -1152,8 +1155,8 @@
     const soma = s => lista.filter(p => p.status === s).reduce((t, p) => t + n(p.valor_total), 0), conta = s => lista.filter(p => p.status === s).length;
     const vencidas = lista.filter(p => p.venceu).length;
     main.innerHTML = `
-      <div class="head"><div><p class="kicker">Comercial</p><h1>Propostas</h1><p>Proposta da P3 Energy para carregador EV, energia solar, solar com bateria, manutenção ou análise de energia (aluguel do analisador), com os cálculos prontos e o PDF no padrão da P3.</p></div>
-        <div class="actions">${Object.entries(TIPOS).map(([k, l]) => `<a class="btn ${k === "solar" ? "primary" : ""}" href="#/propostas/nova/${k}">+ ${esc(l)}</a>`).join("")}</div></div>
+      <div class="head"><div><p class="kicker">Comercial</p><h1>Propostas</h1><p>Proposta da P3 Energy para carregador EV, energia solar, solar com bateria, manutenção, análise de energia (aluguel do analisador) ou arrendamento de usina (a partir da Projeção), com os cálculos prontos e o PDF no padrão da P3.</p></div>
+        <div class="actions">${Object.entries(TIPOS).map(([k, l]) => `<a class="btn ${k === "solar" ? "primary" : ""}" href="${k === "arrendamento" ? "#/projecao" : `#/propostas/nova/${k}`}">+ ${esc(l)}</a>`).join("")}</div></div>
       <div class="kpis">${window.P3.kpi("Propostas", String(lista.length), `${conta("enviada")} enviada(s) aguardando`, "lead")}${window.P3.kpi("Em negociação", brl(soma("enviada")), vencidas ? `${vencidas} com a validade vencida` : "enviadas")}${window.P3.kpi("Aceitas", brl(soma("aceita")), `${conta("aceita")} proposta(s)`)}</div>
       <div class="ob-filtros" style="margin-top:16px">
         <div class="ob-chips" id="prChips">${[["", "Todas", lista.length], ...Object.entries(STATUS).map(([k, [l]]) => [k, l, conta(k)]), ["vencida", "Vencidas", vencidas]].filter(([k, , q]) => !k || q || filtro.status === k).map(([k, l, q]) => `<button type="button" class="btn sm" data-st="${k}">${esc(l)} (${q})</button>`).join("")}</div>
@@ -1161,7 +1164,7 @@
         <input id="prBusca" type="search" placeholder="Buscar cliente, número ou cidade…" aria-label="Buscar proposta" value="${esc(filtro.busca)}">
       </div>
       <div class="table-wrap"><table><thead><tr><th>Nº</th><th>Cliente</th><th>Tipo</th><th>Cidade</th><th>Data</th><th class="n">Valor</th><th>Situação</th><th></th></tr></thead><tbody id="prLinhas"></tbody></table></div>`;
-    const linha = p => { const [l, k] = STATUS[p.status] || [p.status, ""]; return `<tr class="clickable" data-go="${window.P3.rota("propostas", p.id)}"><td style="white-space:nowrap">${esc(p.numero || "—")}</td><td><b>${esc(p.cliente || "(sem nome)")}</b></td><td>${esc(TIPOS[p.tipo])}</td><td>${esc(p.cidade || "")}</td><td>${fmt.data(p.data)}${p.venceu ? `<small class="neg">venceu em ${fmt.data(p.venceu)}</small>` : ""}</td><td class="n">${brl(p.valor_total)}</td>
+    const linha = p => { const [l, k] = STATUS[p.status] || [p.status, ""]; return `<tr class="clickable" data-go="${window.P3.rota("propostas", p.id)}"><td style="white-space:nowrap">${esc(p.numero || "—")}</td><td><b>${esc(p.cliente || "(sem nome)")}</b></td><td>${esc(TIPOS[p.tipo])}</td><td>${esc(p.cidade || "")}</td><td>${fmt.data(p.data)}${p.venceu ? `<small class="neg">venceu em ${fmt.data(p.venceu)}</small>` : ""}</td><td class="n">${p.tipo === "arrendamento" ? `<span class="muted">sem venda</span>` : brl(p.valor_total)}</td>
       <td>${window.P3.badge(l, k)}${p.venceu ? " " + window.P3.badge("Vencida", "bad") : ""}${p.obra_id ? ` ${window.P3.ver.obra(p.obra_id, "Ver a obra")}` : ""}</td><td class="right"><button type="button" class="btn ghost sm" data-agendar="${esc(p.id)}">Agendar</button></td></tr>`; };
     // Só as linhas são refeitas a cada filtro: quem está digitando na busca não perde o lugar.
     const mostrar = () => {
@@ -1191,6 +1194,7 @@
     let p;
     if (id === "nova") {
       if (!TIPOS[tipoNovo]) return window.P3.go("#/propostas");
+      if (tipoNovo === "arrendamento") return window.P3.go("#/projecao"); // os números vêm de lá
       p = { tipo: tipoNovo, status: "rascunho", dados: novaDados(tipoNovo) };
       if (!["ev", "manutencao", "analisador"].includes(tipoNovo)) Object.assign(p.dados, { simultaneidade: 30, fator_kwh_kwp: GER_PADRAO.telhado, eco_v2: true, ano_inicio: new Date().getFullYear() });
     } else {
@@ -1325,13 +1329,24 @@
         ${campo("variaveis", "Custos variáveis (um por linha)", "area", 2)}${campo("pagamento", "Condições de pagamento (uma por linha)", "area", 3)}${campo("pag_separado", "Pagamento separado por linha (à vista ou parcelado)", "check")}${campo("pag_junto", "Mostrar também o investimento total", "check")}<p class="muted wide" style="margin:4px 0 0;font-size:12px;font-weight:600">Investimento total</p>${campo("avista", "À vista (R$) — vazio = valor total", "num")}${campo("parcelas", "Parcelas (ex.: 3, 6, 12) — vazio = sem parcelado")}${campo("juros_parcela", "Acréscimo no parcelado (%)", "num")}`)
       + bloco("Responsabilidades", `${campo("resp_p3", "P3 Energy (uma por linha)", "area", 5)}${campo("resp_cliente", "Cliente (uma por linha)", "area", 4)}`, false);
 
+    const arrendamento = () => bloco("Números da projeção", `
+        <p class="wide" style="margin:0;font-size:13px">${esc(AR.resumo(d, AR.calc(d)))}</p>
+        <p class="muted wide" style="margin:0;font-size:12.5px">São os números do dia em que a proposta foi criada. O valor do dono e a margem da P3 não entram.</p>
+        ${d.projecao_id ? `<div class="wide inline"><a class="btn sm" href="${window.P3.rota("projecao", d.projecao_id)}">Abrir a projeção</a><button type="button" class="btn sm" id="prProjecao">Atualizar pela projeção</button></div>` : ""}
+        ${campo("mostrar_meses", "Mostrar a tabela mês a mês", "check")}${campo("mostrar_anos", "Mostrar a economia em 5 anos", "check")}
+        ${campo("objetivo", "Como funciona — vazio = texto automático", "area", 3)}`)
+      + bloco("Contrato (campo vazio não aparece na proposta)", `
+        ${campo("prazo_contrato", "Prazo do contrato", "text", 'placeholder="Ex.: 12 meses"')}${campo("reajuste_contrato", "Reajuste", "text", 'placeholder="Ex.: anual, pelo IPCA"')}${campo("inicio_previsto", "Início previsto")}
+        ${campo("pagamento", "Pagamento e outras condições (uma por linha)", "area", 3)}`)
+      + bloco("Responsabilidades", `${campo("resp_p3", "P3 Energy (uma por linha)", "area", 4)}${campo("resp_cliente", "Cliente (uma por linha)", "area", 4)}`, false);
+
     main.innerHTML = `
       <div class="head"><div><p class="kicker"><a href="#/propostas">Propostas</a> · ${esc(TIPOS[p.tipo])}</p><h1>${esc(p.numero || "Nova proposta")}</h1><p id="prResumo"></p></div>
         <div class="actions"><select id="prStatus" aria-label="Situação">${opts(Object.entries(STATUS).map(([k, [l]]) => [k, l]), p.status)}</select>
           <button class="btn" id="prWhatsBtn">Texto p/ WhatsApp</button><button class="btn" id="prPdf">Gerar PDF</button><button class="btn primary" id="prSalvar">Salvar</button></div></div>
       <div class="pr-ed">
-        <div class="pr-form">${comum}${p.tipo === "ev" ? ev() : p.tipo === "manutencao" ? manut() : p.tipo === "analisador" ? analisador() : solar()}
-          <div class="pr-acoes">${p.id && p.status === "aceita" && !p.obra_id ? `<button class="btn" id="prObra">Virar obra</button>` : ""}${p.obra_id ? `<a class="btn" href="${window.P3.rota("obras", p.obra_id)}">Abrir a obra</a>` : ""}${p.id && p.tipo !== "analisador" && ["aceita", "executada"].includes(p.status) ? `<a class="btn" href="#/laudos/proposta/${encodeURIComponent(p.id)}">Relatório técnico</a>` : ""}${p.id ? `<button class="btn ghost" id="prCopia">Duplicar</button><button class="btn ghost danger" id="prExcluir">Excluir</button>` : ""}</div></div>
+        <div class="pr-form">${comum}${p.tipo === "arrendamento" ? arrendamento() : p.tipo === "ev" ? ev() : p.tipo === "manutencao" ? manut() : p.tipo === "analisador" ? analisador() : solar()}
+          <div class="pr-acoes">${p.id && p.status === "aceita" && !p.obra_id && p.tipo !== "arrendamento" ? `<button class="btn" id="prObra">Virar obra</button>` : ""}${p.obra_id ? `<a class="btn" href="${window.P3.rota("obras", p.obra_id)}">Abrir a obra</a>` : ""}${p.id && !["analisador", "arrendamento"].includes(p.tipo) && ["aceita", "executada"].includes(p.status) ? `<a class="btn" href="#/laudos/proposta/${encodeURIComponent(p.id)}">Relatório técnico</a>` : ""}${p.id ? `<button class="btn ghost" id="prCopia">Duplicar</button><button class="btn ghost danger" id="prExcluir">Excluir</button>` : ""}</div></div>
         <div class="pr-prev"><iframe id="prFrame" title="Prévia da proposta"></iframe></div>
       </div>`;
 
@@ -1359,7 +1374,7 @@
           `Visita: custo ${brl(c.visitaCusto)} → ${brl(c.visitaPreco)} cada · ${num(c.visitas)} visita(s)${d.visitas === "" || d.visitas == null ? " (automático)" : ""}. Relatório: ${numx(c.horasRel)} h.`,
           `Proposta: ${brl(c.investimento)} · imposto ${brl(c.imposto)} · custos ${brl(r2(c.custoTotal - c.imposto))} · lucro ${brl(c.lucro)}${c.investimento ? ` (${num(c.lucro / c.investimento * 100, 1)}%)` : ""}.`
         ].join("\n");
-        $("#prResumo", main).textContent = p.tipo === "analisador"
+        $("#prResumo", main).textContent = p.tipo === "arrendamento" ? AR.resumo(d, c) : p.tipo === "analisador"
           ? `${d.cliente || "Cliente"} · ${c.porEquip ? `${c.eqs.length} equipamento(s), ${unTxt(c.dias, "dia")}` : unTxt(c.qtd, c.un)} · ${brl(c.investimento)} · lucro ${brl(c.lucro)}`
           : p.tipo === "manutencao"
           ? `${d.cliente || "Cliente"} · ${numx(c.kwp)} kWp · ${Math.round(c.mod)} módulos · ${c.linhas.map(l => l.nome.split(" (")[0]).join(" + ") || "nenhum serviço"} · ${brl(c.investimento)} · lucro ${brl(c.lucro)}`
@@ -1698,6 +1713,17 @@
       catch (err) { toast(err.message, "bad"); } finally { b.disabled = false; }
     };
     $("#prStatus", main).onchange = () => { sujo = true; };
+    const bP = $("#prProjecao", main);
+    if (bP) bP.onclick = async () => {
+      bP.disabled = true;
+      try {
+        const pj = await api(`projecoes/${encodeURIComponent(d.projecao_id)}`).catch(() => null);
+        if (!pj) throw new Error("A projeção desta proposta não existe mais. Os números guardados continuam valendo.");
+        const PJ = window.P3_PROJECAO, r = PJ.projetar(pj.contas || [], pj.params || {});
+        d.projecao = AR.numerosDe(r, PJ.porAnos(pj.contas || [], pj.params || {}, 5), pj.params || {});
+        await salvar(); toast("Números atualizados e proposta salva.", "ok"); if (ainda()) editor(main, p.id);
+      } catch (e) { toast(e.message, "bad"); } finally { bP.disabled = false; }
+    };
     $("#prWhatsBtn", main).onclick = () => mostrarWhats(p);
     $("#prPdf", main).onclick = async () => {
       try {

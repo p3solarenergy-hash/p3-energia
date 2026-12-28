@@ -116,7 +116,7 @@
           <label class="f">Imposto da P3 (%)<input data-p="imImposto" inputmode="decimal" value="${esc(P3.num.campo(p.imImposto ?? ""))}" placeholder="0"><small>sobre o arrendamento que o cliente paga à P3</small></label>
           <label class="f">Salvar e gerar PDF com<select data-p="visao">${opts([["todos", "Tudo (cliente, dono e P3) · interno"], ["cliente", "Só o resultado do cliente"], ["dono", "Só o resultado do dono"]], p.visao || "todos")}</select><small>a projeção salva e o PDF mostram só essa parte</small></label>` : ""}
         </div>
-        <div class="inline" style="margin-top:14px"><button class="btn primary" id="pjSalvar">${a.id ? "Salvar alterações" : "Salvar projeção"}</button><button class="btn" id="pjPdf" ${a.id ? "" : "disabled title='Salve antes'"}>Gerar PDF</button>${a.id ? `<button class="btn ghost danger" id="pjExcluir">Excluir</button>` : ""}<span id="pjPdfLink"></span></div>
+        <div class="inline" style="margin-top:14px"><button class="btn primary" id="pjSalvar">${a.id ? "Salvar alterações" : "Salvar projeção"}</button><button class="btn" id="pjPdf" ${a.id ? "" : "disabled title='Salve antes'"}>Gerar PDF</button><button class="btn" id="pjProposta" title="Cria uma proposta de arrendamento com estes números">Virar proposta</button>${a.id ? `<button class="btn ghost danger" id="pjExcluir">Excluir</button>` : ""}<span id="pjPdfLink"></span></div>
       </div>
       <div id="pjRes"></div>` : `<div class="empty">Suba ao menos uma fatura para calcular.</div>`}`;
 
@@ -153,6 +153,7 @@
     };
     $("#pjSalvar").onclick = async e => { e.target.disabled = true; try { await salvar(); } finally { e.target.disabled = false; } };
     $("#pjPdf").onclick = gerarPdf;
+    $("#pjProposta").onclick = virarProposta;
     if ($("#pjExcluir")) $("#pjExcluir").onclick = async () => {
       if (!await confirmar("Excluir projeção", `Excluir <b>${esc(a.nome)}</b>? Fica registrada na auditoria.`, "Excluir")) return;
       try { await P3.del("projecoes", a.id); toast("Projeção excluída.", "ok"); recomecar(); } catch (e) { toast(e.message, "bad"); }
@@ -329,6 +330,23 @@
       if (location.hash === h) desenharLista(); else P3.go(h);
       return true;
     } catch (e) { toast(e.message, "bad"); return false; }
+  }
+
+  // Cria a proposta de arrendamento com os números do cliente (sem o que é do dono nem da P3).
+  async function virarProposta() {
+    const b = $("#pjProposta"); b.disabled = true;
+    try {
+      const a = ui.atual, r = ui.ultimo, AR = window.P3_ARREND, PP = window.P3_PROPOSTA;
+      if (!r) throw new Error("A projeção ainda não tem resultado: confira os campos.");
+      const pc = paramsCalc(ui.fioB || PJ.FIOB_PADRAO), projecao = AR.numerosDe(r, PJ.porAnos(a.contas, pc, 5), pc);
+      if (!(r.anual.economia > 0) && !await confirmar("Sem economia", "Com estes valores o cliente paga mais do que hoje. Criar a proposta mesmo assim?", "Criar")) return;
+      if ((ui.sujo || !a.id) && !await salvar()) return;
+      const ja = (await PP.leve("propostas", "id,numero,tipo,projecao_id:dados->>projecao_id")).filter(p => p.tipo === "arrendamento" && (p.projecao_id || (p.dados || {}).projecao_id) === a.id);
+      if (ja.length && !await confirmar("Já existe proposta", `Esta projeção já virou a proposta ${esc(ja.map(p => p.numero).join(", "))}. Criar outra?`, "Criar outra")) return P3.go(P3.rota("propostas", ja[ja.length - 1].id));
+      const p = await PP.criarNumerado("propostas", "P3", { tipo: "arrendamento", cliente: a.cliente || null, cidade: null, status: "rascunho", valor_total: 0,
+        dados: { ...PP.dadosDe({ tipo: "arrendamento" }), cliente: a.cliente || "", cidade: "", projecao_id: a.id, projecao } });
+      toast("Proposta criada.", "ok"); P3.go(P3.rota("propostas", p.id));
+    } catch (e) { toast(e.message, "bad"); } finally { if (b.isConnected) b.disabled = false; }
   }
 
   async function gerarPdf() {
