@@ -278,6 +278,11 @@
       toast(`Arrendamento de ${us.nome} gravado: ${fmt.brl(valor)}.`, "ok"); await atualizar();
     });
     em("[data-ajustar]", b => P3.editarFechamento(b.dataset.ajustar, comp, atualizar));
+    $$("[data-status]", main).forEach(s => s.onchange = async () => {
+      try { await api("fechamento", { method: "PUT", body: { usina_id: s.dataset.status, competencia: comp, status: s.value } }); toast("Situação atualizada.", "ok"); }
+      catch (e) { toast(e.message, "bad"); }
+      await atualizar();
+    });
     em("[data-fixos]", async b => { const x = await api("custos/gerar", { method: "POST", body: { competencia: comp, usina_ids: b.dataset.fixos.split(",") } }); toast(`${x.criados} custo(s) lançado(s).`, "ok"); await atualizar(); });
     // A janela de custo já recarrega a tela sozinha ao salvar.
     em("[data-novocusto]", b => P3.editarCusto(null, { competencia: comp, usina_id: b.dataset.novocusto }));

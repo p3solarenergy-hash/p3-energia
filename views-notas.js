@@ -52,7 +52,8 @@
     const u = db().by.usinas.get(usinaId) || {};
     if (u.gestao_modo === "valor" && u.gestao_valor != null) {
       const mes = ref && window.P3.calcMes(ref).usinas.find(y => y.usina_id === usinaId);
-      return mes ? mes.gestao : n(u.gestao_valor);
+      if (mes) return mes.gestao;
+      return ref && ((u.inicio_operacao && ref < u.inicio_operacao) || window.P3.M.desativada(u, ref)) ? 0 : n(u.gestao_valor);
     }
     if (u.gestao_pct) return r2(valor * n(u.gestao_pct) / 100);
     return 0;
