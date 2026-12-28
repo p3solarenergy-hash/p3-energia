@@ -769,6 +769,8 @@
   // carregadas pelo editor. Só solar e solar com bateria entram. Nada disso é gravado: cada opção segue editável na dela.
   const numerosOpcoes = d => [...new Set(String(d.opcoes_de || "").toUpperCase().match(/P3-\d{4}-\d{3}/g) || [])];
   const nomeOpcao = (o, d) => String(d.opcao_nome || "").trim() || String(d.cliente || "").split(" · ").slice(1).join(" · ").trim() || o.numero || "Opção";
+  // Nome comprido no título da página: letra menor, para caber numa linha e não empurrar o texto até o rodapé.
+  const tituloOpcao = (o, d) => { const nome = nomeOpcao(o, d); return nome.length > 42 ? `<span style="font-size:${nome.length > 64 ? 32 : 42}px">${esc(nome)}</span>` : esc(nome); };
   const opcoesDe = p => (p._opcoes || []).filter(o => o && (o.tipo === "solar" || o.tipo === "bateria") && !soBateria(o));
   async function carregarOpcoes(p) {
     const nums = numerosOpcoes(dadosDe(p)).filter(x => x !== p.numero);
@@ -800,7 +802,7 @@
     const d = dadosDe(o), c = calc(o), bat = temBateria(o, d), fp = formasPagamento(o, d, c);
     const det = [["Potência do sistema", `${num(c.kwp, 2)} kWp`], ["Módulos", `${num(d.qtd_modulos)} × ${num(d.modulo_w)} W ${d.modulo_marca}`], [o.tipo === "bateria" ? "Inversor híbrido" : "Inversor", o.tipo === "bateria" ? d.inv_hibrido : d.inversor], ["Geração média mensal", `${num(c.geracao)} kWh/mês`]];
     if (bat) det.push(["Baterias", `${num(n(d.bat_qtd))} × ${numx(d.bat_kwh)} kWh · ${d.bat_modelo}`]);
-    return `<section class="slide">${topo(`Investimento · Opção ${i + 1}`, esc(nomeOpcao(o, d)))}
+    return `<section class="slide">${topo(`Investimento · Opção ${i + 1}`, tituloOpcao(o, d))}
       <table style="font-size:16px;margin-bottom:18px"><tbody>${det.filter(x => x[1]).map(([a, b]) => `<tr><td class="mut" style="width:30%;padding:6px 12px">${esc(a)}</td><td style="padding:6px 12px"><b>${esc(b)}</b></td></tr>`).join("")}
         <tr class="tot"><td style="padding:9px 12px">Valor total do projeto</td><td class="n" style="padding:9px 12px">${brl(c.investimento)}</td></tr></tbody></table>
       ${cardsPagamento(fp)}
@@ -856,7 +858,7 @@
       <p class="nota">Economia acumulada em ${c.anos} anos: ${brl(c.total)}. Valores estimados com ${num(d.reajuste, 1)}% de reajuste anual da tarifa e ${num(d.degradacao, 1)}% de perda de rendimento dos módulos por ano${c.eco && d.regra !== "gd1" ? ", com o Fio B sobre a energia compensada subindo conforme a Lei 14.300 (até 100% em 2029)" : ""}.</p>${pe(d)}</section>`);
     const det = [["Potência do sistema", `${num(c.kwp, 2)} kWp`], ["Módulos", `${num(d.qtd_modulos)} × ${num(d.modulo_w)} W ${d.modulo_marca}`], [bat ? "Inversor híbrido" : "Inversor", bat ? d.inv_hibrido : d.inversor], ["Geração média mensal", `${num(c.geracao)} kWh/mês`], ["Estrutura", d.estrutura]];
     if (bat) det.push(["Baterias", `${num(n(d.bat_qtd) || 1)} × ${numx(d.bat_kwh)} kWh · ${d.bat_modelo}`]);
-    pgs.push(`<section class="slide">${topo("Detalhamento do projeto" + o1, extras.length ? esc(nomeOpcao(p, d)) : "O sistema")}
+    pgs.push(`<section class="slide">${topo("Detalhamento do projeto" + o1, extras.length ? tituloOpcao(p, d) : "O sistema")}
       <div class="grid" style="grid-template-columns:1.35fr 1fr;gap:40px">
         <table><tbody>${det.filter(x => x[1]).map(([a, b]) => `<tr><td class="mut" style="width:40%">${esc(a)}</td><td><b>${esc(b)}</b></td></tr>`).join("")}</tbody></table>
         <div class="grid" style="gap:16px;align-content:start">
@@ -870,14 +872,14 @@
     if (extras.length) pgs.push(slideComparativo(p, d, c));
     const itens = [["Equipamentos", "Módulos, inversor, estrutura e materiais", n(d.valor_equip)], ...(bat ? [["Baterias", `${d.bat_modelo} · ${d.inv_hibrido}`, n(d.valor_bateria)]] : []), ["Projeto e implantação", "Engenharia, homologação, instalação e materiais complementares", n(d.valor_impl)]].filter(x => x[2]);
     const fp = formasPagamento(p, d, c);
-    if (fp.separado) pgs.push(`<section class="slide">${topo("Investimento" + o1, extras.length ? esc(nomeOpcao(p, d)) : "Condições comerciais")}
+    if (fp.separado) pgs.push(`<section class="slide">${topo("Investimento" + o1, extras.length ? tituloOpcao(p, d) : "Condições comerciais")}
       <table style="font-size:18px"><tbody>
         ${itens.map(([a, b, x]) => `<tr><td style="padding:6px 16px"><b>${esc(a)}</b><small>${esc(b)}</small></td><td class="n" style="padding:6px 16px">${brl(x)}</td></tr>`).join("")}
         <tr class="tot"><td style="padding:8px 16px">Valor total do projeto</td><td class="n" style="padding:8px 16px">${brl(c.investimento)}</td></tr></tbody></table>
       <h3 style="margin:14px 0 8px;font-size:18px;font-family:Barlow,'Segoe UI',sans-serif;font-weight:600;color:var(--mut)">Formas de pagamento · cada parte separada${fp.mostrarJunto ? " ou o sistema completo" : ""}</h3>
       ${cardsPagamento(fp)}
       <p class="nota" style="margin-top:10px">Tempo de execução: <b>${esc(d.prazo)}</b>. ${esc(d.pagamento_obs || "")} Parcelamento sujeito à aprovação.</p>${pe(d)}</section>`);
-    else pgs.push(`<section class="slide">${topo("Investimento" + o1, extras.length ? esc(nomeOpcao(p, d)) : "Condições comerciais")}
+    else pgs.push(`<section class="slide">${topo("Investimento" + o1, extras.length ? tituloOpcao(p, d) : "Condições comerciais")}
       <div class="grid" style="grid-template-columns:1.3fr 1fr;gap:44px">
         <div><table><thead><tr><th>Item</th><th class="n">Valor</th></tr></thead><tbody>
           ${itens.map(([a, b, x]) => `<tr><td><b>${esc(a)}</b><small>${esc(b)}</small></td><td class="n">${brl(x)}</td></tr>`).join("") || `<tr><td class="mut">Preencha os valores do projeto.</td><td></td></tr>`}
