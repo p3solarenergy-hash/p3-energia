@@ -28,77 +28,82 @@ const ucNum = u => ucFmt((u && (u.numero || u.numero_conces)) || "");
 const iniciais = nome => String(nome || "").split(/\s+/).filter(w => w.length > 2 || /^[A-Z]/.test(w)).map(w => w[0].toUpperCase() + ".").join("") || "—";
 const sum = (arr, f) => arr.reduce((s, x) => s + (Number(f(x)) || 0), 0);
 // Logo da P3 em vetor (redesenhada do arquivo oficial). a = cor do P e do "ENERGY", b = cor do 3.
-const logo = (a, b, alt) => `<svg viewBox="129 169 1743 757" style="height:${alt || 30}px;width:auto;display:block" role="img" aria-label="P3 Energy"><path fill="${a}" d="M129 169H993V623H320V461H817V313H287V926H129Z"/><path fill="${b}" d="M1052 169H1872V926H1052V771H1731V313H1052Z"/><rect fill="${b}" x="1061" y="461" width="636" height="162"/><text x="330" y="923" font-size="206" textLength="690" lengthAdjust="spacingAndGlyphs" fill="${a}" font-family="'Arial Narrow','Roboto Condensed',Arial,sans-serif">ENERGY</text></svg>`;
+const logo = (a, b, alt) => `<svg viewBox="0 0 2452 1066" style="height:${alt || 30}px;width:auto;display:block" role="img" aria-label="P3 Energy"><path fill="${a}" d="M0 0H1217V642H269V413H969V204H221V1066H0Z"/><path fill="${b}" d="M1300 0H2452V1066H1300V850H2256V204H1300ZM1300 413H2208V642H1300Z"/><path fill="${a}" d="M301 946L301 872L388 872L388 850L290 850L287 850L284 851L282 853L280 856L279 858L279 861L279 1055L279 1058L280 1060L282 1063L284 1065L287 1066L290 1066L391 1066L391 1044L301 1044L301 968L366 968L366 946ZM539 1060L541 1062L543 1064L546 1066L549 1066L557 1066L560 1065L562 1063L564 1060L565 1058L565 1055L565 850L543 850L543 1017L466 856L464 854L462 852L459 850L456 850L447 850L444 850L442 851L439 853L437 856L436 858L436 861L436 1066L458 1066L458 891ZM646 946L646 872L733 872L733 850L635 850L632 850L630 851L627 853L625 856L624 858L624 861L624 1055L624 1058L625 1060L627 1063L630 1065L632 1066L635 1066L736 1066L736 1044L646 1044L646 968L711 968L711 946ZM882 1066L907 1066L847 965L864 965L869 964L877 961L882 958L887 955L893 949L896 943L899 939L902 931L903 926L903 921L903 891L902 884L899 876L896 872L894 867L889 863L886 859L881 857L877 854L872 852L867 851L858 850L792 850L789 850L786 851L784 853L782 856L781 858L781 861L781 1066L803 1066L803 965L822 965ZM861 872L863 873L868 874L872 877L876 881L877 883L879 885L880 890L881 895L881 923L880 925L879 930L876 934L872 938L868 941L863 942L861 943L803 943L803 872ZM1086 894L1085 886L1083 880L1079 872L1076 866L1070 860L1064 857L1056 853L1050 851L1041 850L1000 850L991 851L986 852L981 854L976 857L969 863L965 866L962 871L959 876L957 881L955 889L955 894L955 1025L956 1030L957 1035L959 1040L962 1044L964 1049L968 1052L971 1056L976 1059L980 1061L985 1063L991 1065L996 1066L1042 1066L1050 1065L1055 1064L1061 1061L1065 1059L1072 1053L1077 1049L1079 1044L1083 1036L1085 1030L1086 1022L1086 966L1086 963L1085 960L1083 958L1080 956L1078 955L1075 955L1019 955L1019 977L1064 977L1064 1021L1063 1026L1062 1031L1059 1035L1055 1039L1053 1040L1051 1042L1046 1043L1041 1044L997 1044L992 1043L988 1040L984 1037L982 1035L981 1033L978 1029L977 1024L977 1021L977 895L978 890L979 885L981 883L984 879L988 876L992 873L997 872L1041 872L1044 872L1049 873L1053 876L1057 879L1060 883L1063 887L1064 892L1064 895L1064 917L1086 917ZM1188 949L1137 850L1112 850L1177 976L1177 1066L1199 1066L1199 976L1264 850L1239 850Z"/></svg>`;
 const STATUS = { aberto: "Em aberto", cobrado: "Cobrado", recebido: "Recebido", repassado: "Repassado" };
 const GER = { cliente: "paga pelo cliente", dono: "paga pelo dono", p3: "paga pela P3" };
 
 const CSS = `
-@page { size: A4; margin: 14mm 13mm 16mm; @bottom-left { content: "P3 Energy · Gestão de Usinas"; font: 8pt Inter, Arial, sans-serif; color: #6b7a70; } @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 8pt Inter, Arial, sans-serif; color: #6b7a70; } }
+@font-face{font-family:"Barlow";src:url("fontes/barlow-400.woff2") format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Barlow";src:url("fontes/barlow-500.woff2") format("woff2");font-weight:500;font-display:swap}
+@font-face{font-family:"Barlow";src:url("fontes/barlow-600.woff2") format("woff2");font-weight:600;font-display:swap}
+@font-face{font-family:"Barlow";src:url("fontes/barlow-700.woff2") format("woff2");font-weight:700;font-display:swap}
+@font-face{font-family:"Barlow Condensed";src:url("fontes/barlow-condensed-600.woff2") format("woff2");font-weight:600 800;font-display:swap}
+@page { size: A4; margin: 14mm 13mm 16mm; @bottom-left { content: "P3 Energy · Gestão de Usinas"; font: 8pt Barlow, Arial, sans-serif; color: #626b57; } @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 8pt Barlow, Arial, sans-serif; color: #626b57; } }
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-body { margin: 0; font: 9.5pt/1.45 Inter, "Segoe UI", Arial, sans-serif; color: #17221b; background: #fff; }
+body { margin: 0; font: 9.5pt/1.45 Barlow, "Segoe UI", Arial, sans-serif; color: #1b2412; background: #fff; }
 .page { max-width: 184mm; margin: 0 auto; }
-@media screen { body { background: #e9ede9; padding: 24px 0; } .page { background: #fff; padding: 14mm 13mm; box-shadow: 0 2px 18px rgba(0,0,0,.12); } }
-header.top { display: flex; justify-content: space-between; align-items: center; background: linear-gradient(90deg, #4f5f42, #6f8547); color: #fff; border-radius: 10px; padding: 12px 16px; margin-bottom: 14px; }
+@media screen { body { background: #e4e5d8; padding: 24px 0; } .page { background: #fff; padding: 14mm 13mm; box-shadow: 0 2px 18px rgba(0,0,0,.12); } }
+header.top { display: flex; justify-content: space-between; align-items: center; background: #2a381b; color: #fff; border-radius: 0; padding: 12px 16px; margin-bottom: 14px; }
 .brand { display: flex; gap: 12px; align-items: center; }
-.brand small { color: #dfe7d2; font-size: 8pt; border-left: 1px solid rgba(255,255,255,.35); padding-left: 12px; }
-.doc { text-align: right; } .doc h1 { margin: 0; font-size: 14pt; letter-spacing: -.2px; color: #fff; } .doc p { margin: 2px 0 0; color: #dfe7d2; }
+.brand small { color: #e4e5d8; font-size: 8pt; border-left: 1px solid rgba(255,255,255,.35); padding-left: 12px; }
+.doc { text-align: right; } .doc h1 { margin: 0; font: 600 19pt/1.05 "Barlow Condensed", "Arial Narrow", Arial, sans-serif; color: #fff; } .doc p { margin: 2px 0 0; color: #e4e5d8; }
 /* Extrato do cliente */
-.hero { display: flex; justify-content: space-between; gap: 16px; background: #eef3ea; border: 1px solid #dbe5d5; border-radius: 10px; padding: 12px 16px; margin-bottom: 10px; break-inside: avoid; }
-.hero h3 { margin: 0; font-size: 10.5pt; } .hero p { margin: 3px 0 0; color: #5b6b61; font-size: 8pt; max-width: 85mm; }
-.hero .v { text-align: right; } .hero .v b { display: block; font-size: 20pt; color: #53663a; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
-.hero .v span { display: block; font-size: 8.3pt; color: #4b5a50; } .hero .v .acum { margin-top: 4px; } .hero .v .acum b { display: inline; font-size: 8.3pt; color: #53663a; letter-spacing: 0; }
+.hero { display: flex; justify-content: space-between; gap: 16px; background: #f6f5f0; border: 1px solid #dedfd2; border-radius: 0; padding: 12px 16px; margin-bottom: 10px; break-inside: avoid; }
+.hero h3 { margin: 0; font-size: 10.5pt; } .hero p { margin: 3px 0 0; color: #626b57; font-size: 8pt; max-width: 85mm; }
+.hero .v { text-align: right; } .hero .v b { display: block; font-size: 20pt; color: #2a381b; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
+.hero .v span { display: block; font-size: 8.3pt; color: #434d3c; } .hero .v .acum { margin-top: 4px; } .hero .v .acum b { display: inline; font-size: 8.3pt; color: #2a381b; letter-spacing: 0; }
 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; break-inside: avoid; }
-.card { border: 1px solid #dfe6df; border-radius: 10px; padding: 9px 12px; }
-.card small { display: block; color: #6b7a70; font-size: 7.3pt; text-transform: uppercase; letter-spacing: .4px; font-weight: 600; }
-.card b { display: block; font-size: 14pt; margin: 2px 0 1px; font-variant-numeric: tabular-nums; } .card span { color: #6b7a70; font-size: 7.8pt; line-height: 1.35; display: block; }
-.card.dest { border: 1.5px solid #53663a; } .card.dest b { color: #53663a; } .card b.ver { color: #b4372f; }
+.card { border: 1px solid #dedfd2; border-radius: 0; padding: 9px 12px; }
+.card small { display: block; color: #626b57; font-size: 7.3pt; text-transform: uppercase; letter-spacing: .4px; font-weight: 600; }
+.card b { display: block; font-size: 14pt; margin: 2px 0 1px; font-variant-numeric: tabular-nums; } .card span { color: #626b57; font-size: 7.8pt; line-height: 1.35; display: block; }
+.card.dest { border: 1.5px solid #2a381b; } .card.dest b { color: #2a381b; } .card b.ver { color: #b4372f; }
 .mini { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 4px; break-inside: avoid; }
 .mini .card b { font-size: 12pt; }
 .pill { display: inline-block; padding: 1px 7px; border-radius: 9px; background: #e2f3e6; color: #4a6b22; font-weight: 600; } .pill.neg { background: #fbe4e1; color: #a1302a; }
 .ind { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; break-inside: avoid; }
-.ind div.c { border: 1px solid #dfe6df; border-radius: 10px; overflow: hidden; }
-.ind h4 { margin: 0; padding: 7px 11px; background: #66793f; color: #fff; font-size: 8.8pt; }
+.ind div.c { border: 1px solid #dedfd2; border-radius: 0; overflow: hidden; }
+.ind h4 { margin: 0; padding: 7px 11px; background: #5a6f35; color: #fff; font-size: 8.8pt; }
 .ind dl { margin: 0; padding: 7px 11px; display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; font-size: 8.3pt; }
-.ind dt { color: #4b5a50; } .ind dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ind dt { color: #434d3c; } .ind dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 table.cli th, table.cli td { font-size: 7.4pt; padding: 4px 3px; } table.cli th { font-size: 6.3pt; } table.cli td.n { white-space: normal; } table.cli .pill { padding: 1px 5px; }
-.nota { color: #6b7a70; font-size: 7.6pt; margin-top: 12px; line-height: 1.5; }
-.who { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; background: #f3f6f2; border-radius: 8px; padding: 9px 12px; margin-bottom: 12px; }
-.who div small { display: block; color: #6b7a70; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .4px; } .who div b { font-weight: 600; }
+.nota { color: #626b57; font-size: 7.6pt; margin-top: 12px; line-height: 1.5; }
+.who { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; background: #f6f5f0; border-radius: 0; padding: 9px 12px; margin-bottom: 12px; }
+.who div small { display: block; color: #626b57; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .4px; } .who div b { font-weight: 600; }
 .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 14px; }
-.kpi { border: 1px solid #dfe6df; border-radius: 8px; padding: 8px 10px; }
-.kpi small { display: block; color: #6b7a70; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .4px; }
+.kpi { border: 1px solid #dedfd2; border-radius: 0; padding: 8px 10px; }
+.kpi small { display: block; color: #626b57; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .4px; }
 .kpi b { display: block; font-size: 13pt; margin-top: 2px; font-variant-numeric: tabular-nums; }
-.kpi span { color: #6b7a70; font-size: 8pt; }
-.kpi.lead { background: #53663a; border-color: #53663a; color: #fff; } .kpi.lead small, .kpi.lead span { color: #c9e2c9; } .kpi.lead b { color: #d8ef7a; }
-h2 { font-size: 10.5pt; margin: 16px 0 6px; color: #53663a; break-after: avoid; }
-h2 small { color: #6b7a70; font-weight: 400; font-size: 8.5pt; margin-left: 6px; }
+.kpi span { color: #626b57; font-size: 8pt; }
+.kpi.lead { background: #2a381b; border-color: #2a381b; color: #fff; } .kpi.lead small, .kpi.lead span { color: #d5dac6; } .kpi.lead b { color: #b9cf5a; }
+h2 { font: 600 14pt/1.15 "Barlow Condensed", "Arial Narrow", Arial, sans-serif; margin: 16px 0 6px; color: #2a381b; break-after: avoid; }
+h2 small { color: #626b57; font: 400 8.5pt Barlow, Arial, sans-serif; margin-left: 6px; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; break-inside: auto; }
-th, td { padding: 4px 4px; font-size: 8.3pt; border-bottom: 1px solid #e3e9e3; text-align: left; vertical-align: top; }
-th { font-size: 6.8pt; text-transform: uppercase; letter-spacing: .2px; color: #4b5a50; background: #f3f6f2; font-weight: 600; }
+th, td { padding: 4px 4px; font-size: 8.3pt; border-bottom: 1px solid #e6e6da; text-align: left; vertical-align: top; }
+th { font-size: 6.8pt; text-transform: uppercase; letter-spacing: .2px; color: #434d3c; background: #f6f5f0; font-weight: 600; }
 td.n, th.n { text-align: right; white-space: nowrap; }
 tr { break-inside: avoid; }
-tfoot td { font-weight: 700; border-top: 1.5px solid #53663a; border-bottom: 0; background: #fafcf9; }
-td small { display: block; color: #6b7a70; font-size: 7.5pt; font-weight: 400; }
+tfoot td { font-weight: 700; border-top: 1.5px solid #2a381b; border-bottom: 0; background: #faf9f5; }
+td small { display: block; color: #626b57; font-size: 7.5pt; font-weight: 400; }
 .pos { color: #4f7d28; } .neg { color: #b4372f; }
-.badge { display: inline-block; padding: 1px 6px; border-radius: 9px; font-size: 7.5pt; background: #eef2ee; color: #4b5a50; }
+.badge { display: inline-block; padding: 1px 6px; border-radius: 9px; font-size: 7.5pt; background: #ecebe1; color: #434d3c; }
 .badge.ok { background: #e2f3e6; color: #4a6b22; } .badge.warn { background: #fdf1d8; color: #8a5a00; } .badge.bad { background: #fbe4e1; color: #a1302a; }
-.box { border: 1px solid #dfe6df; border-left: 3px solid #53663a; border-radius: 6px; padding: 8px 11px; margin-top: 14px; background: #fbfcfb; break-inside: avoid; }
-.box h3 { margin: 0 0 4px; font-size: 9pt; } .box p, .box li { margin: 2px 0; color: #34433a; font-size: 8.5pt; } .box ul { margin: 0; padding-left: 16px; }
+.box { border: 1px solid #dedfd2; border-left: 3px solid #2a381b; border-radius: 0; padding: 8px 11px; margin-top: 14px; background: #faf9f5; break-inside: avoid; }
+.box h3 { margin: 0 0 4px; font-size: 9pt; } .box p, .box li { margin: 2px 0; color: #434d3c; font-size: 8.5pt; } .box ul { margin: 0; padding-left: 16px; }
 .section { break-inside: avoid-page; }
 .bars { display: flex; align-items: flex-end; gap: 4px; height: 70px; margin: 6px 0 2px; }
 .bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 1px; }
-.bars i { display: block; background: #c9d8cc; border-radius: 2px 2px 0 0; } .bars i.e { background: #7b934a; }
-.bars-l { display: flex; gap: 4px; font-size: 7pt; color: #6b7a70; } .bars-l span { flex: 1; text-align: center; }
-.legend { font-size: 7.5pt; color: #6b7a70; } .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin: 0 3px 0 8px; vertical-align: -1px; }
-.empty { color: #6b7a70; font-style: italic; padding: 10px 0; }
-.foot { margin-top: 18px; padding-top: 8px; border-top: 1px solid #dfe6df; color: #6b7a70; font-size: 7.5pt; display: flex; justify-content: space-between; gap: 12px; }
+.bars i { display: block; background: #c9cbb9; border-radius: 0; } .bars i.e { background: #779246; }
+.bars-l { display: flex; gap: 4px; font-size: 7pt; color: #626b57; } .bars-l span { flex: 1; text-align: center; }
+.legend { font-size: 7.5pt; color: #626b57; } .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 0; margin: 0 3px 0 8px; vertical-align: -1px; }
+.empty { color: #626b57; font-style: italic; padding: 10px 0; }
+.foot { margin-top: 18px; padding-top: 8px; border-top: 1px solid #dedfd2; color: #626b57; font-size: 7.5pt; display: flex; justify-content: space-between; gap: 12px; }
 `;
 
 function shell(titulo, subtitulo, corpo, meta, rodape) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)} · ${esc(subtitulo)}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"><style>${CSS}</style></head><body><div class="page">
-<header class="top"><div class="brand">${logo("#eef3e2", "#cfe07a", 34)}<small>Gestão de usinas solares</small></div>
+<header class="top"><div class="brand">${logo("#f6f5f0", "#92ac2a", 34)}<small>Gestão de usinas solares</small></div>
 <div class="doc"><h1>${esc(titulo)}</h1><p>${esc(subtitulo)}</p></div></header>
 ${corpo}
 <div class="foot"><span>Gerado em ${agora()} · ${esc(rodape || "números calculados a partir das faturas da Copel lançadas na base P3.")}</span><span>${esc(meta || "")}</span></div>
@@ -115,9 +120,9 @@ function grafico(meses, series, opts) {
   const topo = Math.max(1, ...vals) * 1.08, base = o.justo ? Math.max(0, Math.min(...vals) * 0.8) : Math.min(0, ...vals);
   const x = i => meses.length === 1 ? (L + W - R) / 2 : L + i * (W - L - R) / (meses.length - 1);
   const y = v => T + (H - T - B) * (1 - (v - base) / (topo - base));
-  const grade = [0, 0.5, 1].map(k => base + (topo / 1.08 - base) * k).map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e3e9e3"/><text x="${L - 6}" y="${y(v) + 3}" text-anchor="end" font-size="8" fill="#6b7a70">${esc(brlK(v))}</text>`).join("");
+  const grade = [0, 0.5, 1].map(k => base + (topo / 1.08 - base) * k).map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e6e6da"/><text x="${L - 6}" y="${y(v) + 3}" text-anchor="end" font-size="8" fill="#626b57">${esc(brlK(v))}</text>`).join("");
   const passo = Math.ceil(meses.length / 12);
-  const rotulos = meses.map((m, i) => i % passo && i !== meses.length - 1 ? "" : `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" font-size="8" fill="#6b7a70">${esc(motor.monthLabel(m.competencia))}</text>`).join("");
+  const rotulos = meses.map((m, i) => i % passo && i !== meses.length - 1 ? "" : `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" font-size="8" fill="#626b57">${esc(motor.monthLabel(m.competencia))}</text>`).join("");
   const linhas = series.map(sr => {
     const pts = meses.map((m, i) => `${x(i).toFixed(1)},${y(sr.get(m)).toFixed(1)}`).join(" ");
     const zero = y(Math.max(base, 0)), ult = meses.length - 1, vu = sr.get(meses[ult]);
@@ -253,11 +258,11 @@ ${ucRows.length ? `<table class="cli"><thead><tr><th>Conta / endereço</th><th c
 ${ucRows.length > 1 ? `<tfoot><tr><td>Total</td>${celulas({ consumo: T("consumo"), compensado: T("compensado"), sem: T("sem"), com: T("com"), arr: T("arr"), ger: T("ger"), custo: T("custo"), eco: T("eco") })}</tr></tfoot>` : ""}</table>` : `<p class="empty">Nenhuma fatura lançada neste período.</p>`}
 ${secaoCarregador(db, meses, rotulo, temGer)}
 ${doAno.length ? `<div class="section"><h2>Extrato mensal ${ano}</h2>
-${doAno.length > 1 ? `${combo(doAno)}<div class="legend"><i style="background:#9aae2e"></i>Economia do mês<i style="background:#53663a"></i>Acumulado ${ano}</div>` : ""}</div>
+${doAno.length > 1 ? `${combo(doAno)}<div class="legend"><i style="background:#92ac2a"></i>Economia do mês<i style="background:#2a381b"></i>Acumulado ${ano}</div>` : ""}</div>
 <table class="cli" style="margin-top:8px"><thead><tr>${cabec}</tr></thead>
 <tbody>${doAno.map(m => `<tr><td><b>${esc(motor.monthLabel(m.competencia))}</b>${m.parcial ? `<small class="neg">parcial*</small>` : ""}</td>${celulas(m)}</tr>`).join("")}</tbody>
 <tfoot><tr><td>Total ${ano}</td>${celulas({ consumo: A("consumo"), compensado: A("compensado"), sem: A("sem"), com: A("com"), arr: A("arr"), ger: A("ger"), custo: A("custo"), eco: A("eco") })}</tr></tfoot></table>` : ""}
-${doAno.length > 1 ? `<div class="section"><h2>Evolução da conta <small>Copel sem usina × custo total com usina</small></h2>${grafico(doAno, [{ get: m => m.sem, cor: "#b4372f", nome: "Copel sem usina" }, { get: m => m.custo, cor: "#53663a", nome: "Custo total com usina" }], { justo: true, altura: 130 })}</div>` : ""}
+${doAno.length > 1 ? `<div class="section"><h2>Evolução da conta <small>Copel sem usina × custo total com usina</small></h2>${grafico(doAno, [{ get: m => m.sem, cor: "#b4372f", nome: "Copel sem usina" }, { get: m => m.custo, cor: "#2a381b", nome: "Custo total com usina" }], { justo: true, altura: 130 })}</div>` : ""}
 <h2>Indicadores gerais</h2>
 <div class="ind">
   <div class="c"><h4>${esc(cli.nome)}</h4><dl>${cli.documento ? `<dt>CPF/CNPJ</dt><dd>${esc(cli.documento)}</dd>` : ""}<dt>Unidades beneficiárias</dt><dd>${ucsCli.length}</dd><dt>Usina(s)</dt><dd>${esc(usinasCli.map(u => u.nome).join(", ") || "—")}</dd><dt>Cliente desde</dt><dd>${hist.length ? esc(motor.monthLabel(hist[0].competencia)) : "—"}</dd></dl></div>
@@ -278,16 +283,16 @@ function combo(meses) {
   const maxA = Math.max(1, ...acs), yA = v => T + (H - T - B - 40) * (1 - Math.max(0, v) / maxA);
   const cx = i => L + larg * (i + 0.5);
   const barras = meses.map((m, i) => {
-    const v = m.eco, cor = v >= 0 ? "#9aae2e" : "#b4372f", y0 = yE(0), y1 = yE(v);
-    return `<rect x="${cx(i) - bw / 2}" y="${Math.min(y0, y1)}" width="${bw}" height="${Math.max(1, Math.abs(y1 - y0))}" rx="3" fill="${cor}"/>
-    <text x="${cx(i)}" y="${v >= 0 ? y1 - 4 : y1 + 10}" text-anchor="middle" font-size="7.5" fill="#4b5a50">${esc(brlK(v))}</text>
-    <text x="${cx(i)}" y="${H - 6}" text-anchor="middle" font-size="8" fill="#6b7a70">${esc(motor.monthLabel(m.competencia))}</text>`;
+    const v = m.eco, cor = v >= 0 ? "#92ac2a" : "#b4372f", y0 = yE(0), y1 = yE(v);
+    return `<rect x="${cx(i) - bw / 2}" y="${Math.min(y0, y1)}" width="${bw}" height="${Math.max(1, Math.abs(y1 - y0))}" fill="${cor}"/>
+    <text x="${cx(i)}" y="${v >= 0 ? y1 - 4 : y1 + 10}" text-anchor="middle" font-size="7.5" fill="#434d3c">${esc(brlK(v))}</text>
+    <text x="${cx(i)}" y="${H - 6}" text-anchor="middle" font-size="8" fill="#626b57">${esc(motor.monthLabel(m.competencia))}</text>`;
   }).join("");
   const pts = acs.map((v, i) => `${cx(i).toFixed(1)},${yA(v).toFixed(1)}`).join(" ");
   const u = meses.length - 1;
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;margin:4px 0 2px" role="img"><line x1="${L}" x2="${W - R}" y1="${yE(0)}" y2="${yE(0)}" stroke="#d5ddd3"/>${barras}
-  <polyline points="${pts}" fill="none" stroke="#53663a" stroke-width="2.2" stroke-linejoin="round"/>${acs.map((v, i) => `<circle cx="${cx(i)}" cy="${yA(v)}" r="2.8" fill="#fff" stroke="#53663a" stroke-width="1.8"/>`).join("")}
-  <text x="${cx(u)}" y="${yA(acs[u]) - 8}" text-anchor="${meses.length > 1 ? "end" : "middle"}" font-size="9" font-weight="700" fill="#53663a">${esc(brl(acs[u]))}</text></svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;margin:4px 0 2px" role="img"><line x1="${L}" x2="${W - R}" y1="${yE(0)}" y2="${yE(0)}" stroke="#d3d5c5"/>${barras}
+  <polyline points="${pts}" fill="none" stroke="#2a381b" stroke-width="2.2" stroke-linejoin="round"/>${acs.map((v, i) => `<circle cx="${cx(i)}" cy="${yA(v)}" r="2.8" fill="#fff" stroke="#2a381b" stroke-width="1.8"/>`).join("")}
+  <text x="${cx(u)}" y="${yA(acs[u]) - 8}" text-anchor="${meses.length > 1 ? "end" : "middle"}" font-size="9" font-weight="700" fill="#2a381b">${esc(brl(acs[u]))}</text></svg>`;
 }
 
 // ───────────── Dono ─────────────
@@ -330,7 +335,7 @@ ${rs.length ? `<table><thead><tr><th>Mês</th><th class="n">Arrendamento</th><th
   <div class="kpi"><small>Retorno acumulado</small><b>${inv ? pct(roi) : "—"}</b><span>${inv && nOp ? `~${pct(roi / nOp * 12)} ao ano` : ""}</span></div>
   <div class="kpi"><small>Payback estimado</small><b>${payback ? `${(payback / 12).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} anos` : "—"}</b><span>pela média mensal</span></div>
 </div>
-<p style="color:#4b5a50;font-size:8.5pt;margin:4px 0 0">Clientes atendidos no período: ${clientes.map(id => esc(nomeCli(id))).join(", ") || "—"}. Fatura da UC geradora ${esc(GER[us.geradora_paga_por || "cliente"])}.</p>
+<p style="color:#434d3c;font-size:8.5pt;margin:4px 0 0">Clientes atendidos no período: ${clientes.map(id => esc(nomeCli(id))).join(", ") || "—"}. Fatura da UC geradora ${esc(GER[us.geradora_paga_por || "cliente"])}.</p>
 </div>`;
   }).join("");
 
@@ -436,30 +441,30 @@ ${secoes}`;
 // Página 1: o que o cliente quer ver — economia por mês, % médio e o ano, gráfico e tabela enxuta.
 // Página 2: como chegamos lá — energia/geração, transição do Fio B, tarifas e premissas.
 const CSS_PROJ = `
-.hero { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 0; background: #53663a; color: #fff; border-radius: 10px; overflow: hidden; margin: 2px 0 9px; }
+.hero { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 0; background: #2a381b; color: #fff; border-radius: 0; overflow: hidden; margin: 2px 0 9px; }
 .hero > div { padding: 9px 15px; border-left: 1px solid rgba(255,255,255,.14); }
 .hero > div:first-child { border-left: 0; }
-.hero small { display: block; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .5px; color: #c9e2c9; }
-.hero b { display: block; font-size: 20pt; line-height: 1.1; color: #d8ef7a; margin-top: 3px; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
-.hero span { font-size: 8.5pt; color: #dfeee0; }
+.hero small { display: block; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .5px; color: #d5dac6; }
+.hero b { display: block; font-size: 20pt; line-height: 1.1; color: #b9cf5a; margin-top: 3px; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+.hero span { font-size: 8.5pt; color: #e4e5d8; }
 .hero .main b { font-size: 24pt; }
-.compare { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; border: 1px solid #dfe6df; border-radius: 10px; padding: 7px 14px; margin-bottom: 10px; }
-.compare small { display: block; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .4px; color: #6b7a70; }
+.compare { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; border: 1px solid #dedfd2; border-radius: 0; padding: 7px 14px; margin-bottom: 10px; }
+.compare small { display: block; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .4px; color: #626b57; }
 .compare b { font-size: 14pt; font-variant-numeric: tabular-nums; }
-.compare .arrow { font-size: 16pt; color: #7b934a; }
+.compare .arrow { font-size: 16pt; color: #779246; }
 .compare .right { text-align: right; }
-.compare em, .who em { display: block; font-style: normal; color: #6b7a70; font-size: 7.8pt; margin-top: 1px; }
+.compare em, .who em { display: block; font-style: normal; color: #626b57; font-size: 7.8pt; margin-top: 1px; }
 .who3 { grid-template-columns: 1.3fr 1fr 1fr; }
 .mchart { display: flex; align-items: flex-end; gap: 6px; height: 68px; margin: 2px 0 2px; }
 .mchart .c { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
 .mchart-t { display: flex; gap: 6px; margin-top: 4px; } .mchart-t span { flex: 1; text-align: center; font-size: 7.4pt; font-weight: 700; color: #4f7d28; } .mchart-t span.neg { color: #b4372f; }
 .mchart .bars { display: flex; gap: 2px; align-items: flex-end; width: 100%; }
-.mchart .bars i { flex: 1; display: block; border-radius: 2px 2px 0 0; }
-.mchart .h { background: #c9d8cc; } .mchart .p { background: #7b934a; }
-.mchart-l { display: flex; gap: 6px; font-size: 7pt; color: #6b7a70; } .mchart-l span { flex: 1; text-align: center; }
+.mchart .bars i { flex: 1; display: block; border-radius: 0; }
+.mchart .h { background: #c9cbb9; } .mchart .p { background: #779246; }
+.mchart-l { display: flex; gap: 6px; font-size: 7pt; color: #626b57; } .mchart-l span { flex: 1; text-align: center; }
 table.proj td, table.proj th { font-size: 8.1pt; padding: 1.9px 6px; }
 table.proj td.eco { font-weight: 700; }
-.pill { display: inline-block; min-width: 42px; text-align: right; padding: 0 5px; border-radius: 8px; background: #e2f3e6; color: #4a6b22; font-weight: 700; font-size: 7.8pt; }
+.pill { display: inline-block; min-width: 42px; text-align: right; padding: 0 5px; border-radius: 0; background: #e2f3e6; color: #4a6b22; font-weight: 700; font-size: 7.8pt; }
 .pill.neg { background: #fbe4e1; color: #a1302a; }
 .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .mini td, .mini th { font-size: 7.9pt; padding: 2px 5px; }
@@ -514,12 +519,12 @@ function projecao(pj) {
 <div class="mchart-t">${M.map(m => `<span class="${m.economia < 0 ? "neg" : ""}">${m.hoje ? pct(m.economia / m.hoje) : ""}</span>`).join("")}</div>
 <div class="mchart">${M.map(m => `<div class="c"><div class="bars"><i class="h" style="height:${m.hoje / max * 64}px"></i><i class="p" style="height:${Math.max(0, m.total) / max * 64}px"></i></div></div>`).join("")}</div>
 <div class="mchart-l">${M.map(m => `<span>${esc(motor.monthLabel(m.mes))}</span>`).join("")}</div>
-<div class="legend"><i style="background:#c9d8cc"></i>Conta hoje<i style="background:#7b934a"></i>Com a usina P3 · acima de cada mês, a economia em %</div>
+<div class="legend"><i style="background:#c9cbb9"></i>Conta hoje<i style="background:#779246"></i>Com a usina P3 · acima de cada mês, a economia em %</div>
 <table class="proj" style="margin-top:10px"><thead><tr><th>Mês</th><th class="n">Consumo</th><th class="n">Conta hoje</th><th class="n">Com a usina P3</th><th class="n">Economia</th><th class="n">%</th></tr></thead>
 <tbody>${M.map(m => `<tr><td><b>${esc(motor.monthLabel(m.mes))}</b></td><td class="n">${kwh(m.consumo)}</td><td class="n">${brl(m.hoje)}</td><td class="n">${brl(m.total)}</td><td class="n eco ${m.economia >= 0 ? "pos" : "neg"}">${brl(m.economia)}</td><td class="n"><span class="pill ${m.economia < 0 ? "neg" : ""}">${pct(m.hoje ? m.economia / m.hoje : 0)}</span></td></tr>`).join("")}</tbody>
 <tfoot><tr><td>Total ${nM} meses</td><td class="n">${kwh(A.consumo)}</td><td class="n">${brl(A.hoje)}</td><td class="n">${brl(A.total)}</td><td class="n">${brl(A.economia)}</td><td class="n"><span class="pill">${pct(pctMedio)}</span></td></tr>
 <tr><td>Média por mês</td><td class="n">${kwh(A.consumo / nM)}</td><td class="n">${brl(hojeMes)}</td><td class="n">${brl(novoMes)}</td><td class="n">${brl(ecoMes)}</td><td class="n"></td></tr></tfoot></table>
-<div class="box" style="border-left-color:#c9e265;margin-top:10px;padding:6px 11px"><h3>Condições</h3><ul>
+<div class="box" style="border-left-color:#92ac2a;margin-top:10px;padding:6px 11px"><h3>Condições</h3><ul>
 <li style="font-size:7.5pt;margin:0">O arrendamento é de ${esc(arrendTxt)}${custoUsina ? `, mais os custos da UC geradora (previstos em ${brl(custoUsina)}/mês), cobrados à parte desde que se mantenham dentro do previsto, com pequenas diferenças` : ""}.</li>
 <li style="font-size:7.5pt;margin:0">Se houver problemas de compensação (como falta de geração), grande diferença no consumo da UC geradora ou custos da geradora diferentes do projetado, a diferença será ajustada na cobrança do próximo ciclo.</li></ul></div>`;
 
@@ -537,7 +542,7 @@ ${interno ? `<tr><td>Usina (pago ao dono)</td><td class="n">${R4(ck.usina)}</td>
 <tr><td>Tarifa cheia da Copel hoje</td><td class="n">${R4(ck.tarifaCheia)}</td></tr>
 <tr><td><b>Economia por kWh</b></td><td class="n"><b>${R4(ck.economia)}</b> (${pct(ck.economiaPct)})</td></tr>
 </tbody></table>
-<p style="color:#6b7a70;font-size:7.6pt;margin:3px 0 8px">Mínimo da ligação e iluminação pública são fixos por mês e não entram no custo por kWh.</p>`;
+<p style="color:#626b57;font-size:7.6pt;margin:3px 0 8px">Mínimo da ligação e iluminação pública são fixos por mês e não entram no custo por kWh.</p>`;
   const opHtml = !interno ? "" : `
 <div class="pb"></div>
 <h2>Resultado da operação <small>uso interno · cliente, dono da usina e P3</small></h2>
@@ -551,18 +556,18 @@ ${interno ? `<tr><td>Usina (pago ao dono)</td><td class="n">${R4(ck.usina)}</td>
 <tfoot><tr><td>Total</td><td class="n">${kwh(A.compensado)}</td><td class="n">${brl(A.economia)}</td><td class="n">${brl(A.p3Recebe)}</td><td class="n">${brl(A.donoRecebe)}</td>${A.p3Custos || A.donoCustos ? `<td class="n">${brl(A.p3Custos || A.donoCustos)}</td>` : ""}${A.p3Imposto ? `<td class="n">${brl(A.p3Imposto)}</td>` : ""}<td class="n">${brl(A.p3Lucro)}</td></tr></tfoot></table>
 <h2>Ano a ano</h2>
 <table class="proj"><thead><tr><th>Ano</th><th class="n">Compensado</th><th class="n">Economia cliente</th><th class="n">Líquido do dono</th><th class="n">Lucro P3</th></tr></thead>
-<tbody>${anosSeq.map(a => `<tr><td><b>${a.n}º ano</b> <span style="color:#6b7a70">${esc(a.periodo)}</span></td><td class="n">${kwh(a.compensado)}</td><td class="n">${brl(a.economia)}</td><td class="n">${brl(a.donoLiquido)}</td><td class="n eco">${brl(a.p3Lucro)}</td></tr>`).join("")}</tbody>
+<tbody>${anosSeq.map(a => `<tr><td><b>${a.n}º ano</b> <span style="color:#626b57">${esc(a.periodo)}</span></td><td class="n">${kwh(a.compensado)}</td><td class="n">${brl(a.economia)}</td><td class="n">${brl(a.donoLiquido)}</td><td class="n eco">${brl(a.p3Lucro)}</td></tr>`).join("")}</tbody>
 <tfoot><tr><td>5 anos</td><td class="n">${kwh(anosSeq.reduce((s, a) => s + a.compensado, 0))}</td><td class="n">${brl(anosSeq.reduce((s, a) => s + a.economia, 0))}</td><td class="n">${brl(anosSeq.reduce((s, a) => s + num(a.donoLiquido), 0))}</td><td class="n">${brl(anosSeq.reduce((s, a) => s + num(a.p3Lucro), 0))}</td></tr></tfoot></table>`;
 
   const pag2 = `
 <div class="pb"></div>${custoKwhHtml}
 <h2>Ano a ano <small>${G ? "o saldo de créditos que sobra num ano passa para o seguinte" : "com a transição do Fio B"}${num(p.reajusteTarifa) ? ` · tarifa Copel corrigida ${fmtPct(p.reajusteTarifa)} ao ano` : ""}</small></h2>
 <table class="proj"><thead><tr><th>Ano</th><th class="n">Fio B não comp.</th>${G ? `<th class="n">Saldo no início</th>` : ""}<th class="n">Economia/mês</th><th class="n">%</th><th class="n">Economia no ano</th>${G ? `<th class="n">Saldo no fim</th>` : ""}</tr></thead>
-<tbody>${anosSeq.map(a => `<tr><td style="white-space:nowrap"><b>${a.n}º ano</b> <span style="color:#6b7a70">${esc(a.periodo)}</span></td><td class="n">${a.pctsFioB.map(x => fmtPct(x * 100)).join(" → ")}</td>${G ? `<td class="n">${kwh(a.saldoInicio)}</td>` : ""}<td class="n eco pos">${brl(a.economiaMes)}</td><td class="n"><span class="pill">${pct(a.economiaPct)}</span></td><td class="n">${brl(a.economia)}${a.faltou ? `<small class="neg">faltam ${kwh(a.faltou)}</small>` : ""}</td>${G ? `<td class="n">${kwh(a.saldoFim)}</td>` : ""}</tr>`).join("")}</tbody>
+<tbody>${anosSeq.map(a => `<tr><td style="white-space:nowrap"><b>${a.n}º ano</b> <span style="color:#626b57">${esc(a.periodo)}</span></td><td class="n">${a.pctsFioB.map(x => fmtPct(x * 100)).join(" → ")}</td>${G ? `<td class="n">${kwh(a.saldoInicio)}</td>` : ""}<td class="n eco pos">${brl(a.economiaMes)}</td><td class="n"><span class="pill">${pct(a.economiaPct)}</span></td><td class="n">${brl(a.economia)}${a.faltou ? `<small class="neg">faltam ${kwh(a.faltou)}</small>` : ""}</td>${G ? `<td class="n">${kwh(a.saldoFim)}</td>` : ""}</tr>`).join("")}</tbody>
 <tfoot><tr><td>5 anos</td><td></td>${G ? "<td></td>" : ""}<td class="n">${brl(anosSeq.reduce((s, a) => s + a.economia, 0) / (anosSeq.length * nM))}</td><td></td><td class="n">${brl(anosSeq.reduce((s, a) => s + a.economia, 0))}</td>${G ? "<td></td>" : ""}</tr></tfoot></table>
-<p style="color:#6b7a70;font-size:7.8pt;margin:3px 0 10px">Fio B não compensado (Lei 14.300), pelo ano de cada mês: 60% em 2026, 75% em 2027 e 90% a partir de 2028.${G ? " A sobra de cada mês vira saldo de créditos; o 1º ano começa em zero e o saldo passa para o ano seguinte (créditos valem 60 meses)." : ""}</p>
+<p style="color:#626b57;font-size:7.8pt;margin:3px 0 10px">Fio B não compensado (Lei 14.300), pelo ano de cada mês: 60% em 2026, 75% em 2027 e 90% a partir de 2028.${G ? " A sobra de cada mês vira saldo de créditos; o 1º ano começa em zero e o saldo passa para o ano seguinte (créditos valem 60 meses)." : ""}</p>
 <h2>Energia <small>${G ? "geração da usina, compensação e saldo de créditos" : "consumo e energia compensada"}</small></h2>
-${G && usinaTxt ? `<p style="margin:0 0 6px;color:#34433a;font-size:8.6pt">Usina: <b>${esc(usinaTxt)}</b></p>` : ""}
+${G && usinaTxt ? `<p style="margin:0 0 6px;color:#434d3c;font-size:8.6pt">Usina: <b>${esc(usinaTxt)}</b></p>` : ""}
 <table class="mini"><thead><tr><th>Mês</th><th class="n">Consumo</th>${G ? `<th class="n">Geração</th>` : ""}<th class="n">Compensado</th>${G ? `<th class="n">Saldo de créditos</th>` : ""}<th class="n">Valor dos créditos</th></tr></thead>
 <tbody>${M.map(m => `<tr><td><b>${esc(motor.monthLabel(m.mes))}</b></td><td class="n">${kwh(m.consumo)}</td>${G ? `<td class="n">${kwh(m.geracao)}</td>` : ""}<td class="n">${kwh(m.compensado)}</td>${G ? `<td class="n">${kwh(m.saldo)}</td>` : ""}<td class="n">${brl(m.valorCredito)}</td></tr>`).join("")}</tbody>
 <tfoot><tr><td>Total</td><td class="n">${kwh(A.consumo)}</td>${G ? `<td class="n">${kwh(A.geracao)}</td>` : ""}<td class="n">${kwh(A.compensado)}</td>${G ? `<td class="n">${kwh(A.saldoFinal)}</td>` : ""}<td class="n">${brl(A.valorCredito)}</td></tr></tfoot></table>
@@ -615,7 +620,7 @@ function projecaoDono(pj, P, r, anosSeq) {
 <tfoot><tr><td>Total ${nM} meses</td><td class="n">${kwh(A.compensado)}</td><td class="n">${brl(A.donoRecebe)}</td>${custos ? `<td class="n">${brl(A.donoCustos)}</td>` : ""}<td class="n">${brl(A.donoLiquido)}</td></tr></tfoot></table>
 <h2>Ano a ano</h2>
 <table class="proj"><thead><tr><th>Ano</th><th class="n">Energia compensada</th><th class="n">Recebimento no ano</th><th class="n">Por mês</th></tr></thead>
-<tbody>${anosSeq.map(a => `<tr><td><b>${a.n}º ano</b> <span style="color:#6b7a70">${esc(a.periodo)}</span></td><td class="n">${kwh(a.compensado)}</td><td class="n eco">${brl(a.donoLiquido)}</td><td class="n">${brl(num(a.donoLiquido) / 12)}</td></tr>`).join("")}</tbody>
+<tbody>${anosSeq.map(a => `<tr><td><b>${a.n}º ano</b> <span style="color:#626b57">${esc(a.periodo)}</span></td><td class="n">${kwh(a.compensado)}</td><td class="n eco">${brl(a.donoLiquido)}</td><td class="n">${brl(num(a.donoLiquido) / 12)}</td></tr>`).join("")}</tbody>
 <tfoot><tr><td>5 anos</td><td class="n">${kwh(anosSeq.reduce((s, a) => s + a.compensado, 0))}</td><td class="n">${brl(total5)}</td><td></td></tr></tfoot></table>
 <div class="box" style="margin-top:10px"><h3>Premissas</h3><ul>
 <li style="font-size:7.5pt;margin:0">A P3 arrenda a usina e paga ${esc(valorTxt)}${im.modo === "fixo" ? "" : " pela energia efetivamente compensada nas unidades atendidas"}.</li>

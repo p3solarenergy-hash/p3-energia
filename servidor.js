@@ -373,7 +373,7 @@
     if (!html) { if (window.P3) window.P3.toast("Gere o PDF de novo.", "bad"); return; }
     const f = document.createElement("iframe");
     f.style.cssText = "position:fixed;width:0;height:0;border:0;left:-9999px";
-    f.onload = () => { const titulo = document.title; document.title = nome.replace(/\.pdf$/i, ""); f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => { document.title = titulo; f.remove(); }, 60000); };
+    f.onload = async () => { try { await f.contentDocument.fonts.ready; } catch (e) { /* segue sem esperar a fonte */ } const titulo = document.title; document.title = nome.replace(/\.pdf$/i, ""); f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => { document.title = titulo; f.remove(); }, 60000); };
     f.srcdoc = html.replace(/<title>[^<]*<\/title>/, `<title>${nome.replace(/\.pdf$/i, "").replace(/[<&]/g, "")}</title>`);
     document.body.appendChild(f);
   };
