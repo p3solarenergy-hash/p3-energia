@@ -1855,7 +1855,7 @@
           if (!p.id) { p.id = r.id; p.numero = r.numero; if (ainda()) irPara(r.id); }
         }
       } catch (err) { return toast(err.message, "bad"); }
-      toast("Na janela de impressão, escolha \"Salvar como PDF\".", "ok"); imprimir(p);
+      if (!window.P3_PDF_CELULAR.ehCelular()) toast("Na janela de impressão, escolha \"Salvar como PDF\".", "ok"); imprimir(p);
     };
     const obra = $("#prObra", main);
     if (obra) obra.onclick = async () => {
@@ -1917,7 +1917,7 @@
   let ajuste = null;
   const aoRedimensionar = fn => { if (ajuste) window.removeEventListener("resize", ajuste); ajuste = fn; window.addEventListener("resize", fn); };
   // Peças do visual da P3 usadas também pelos relatórios técnicos (views-laudos.js).
-  const imprimirHtml = (html, titulo) => { const f = document.createElement("iframe"); f.style.cssText = "position:fixed;width:0;height:0;border:0;left:-9999px"; f.onload = async () => { try { await f.contentDocument.fonts.ready; } catch (e) { /* segue sem esperar a fonte */ } const t = document.title; document.title = titulo; f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => { document.title = t; f.remove(); }, 60000); }; f.srcdoc = html; document.body.appendChild(f); };
+  const imprimirHtml = (html, titulo) => { const cel = window.P3_PDF_CELULAR, { toast } = window.P3; if (cel.ehCelular()) return cel.baixar(html, titulo, t => toast(t, "ok")).catch(e => toast(e.message || "Não consegui montar o PDF.", "bad")); const f = document.createElement("iframe"); f.style.cssText = "position:fixed;width:0;height:0;border:0;left:-9999px"; f.onload = async () => { try { await f.contentDocument.fonts.ready; } catch (e) { /* segue sem esperar a fonte */ } const t = document.title; document.title = titulo; f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => { document.title = t; f.remove(); }, 60000); }; f.srcdoc = html; document.body.appendChild(f); };
   window.P3_PROPOSTA = { montar, calcSolar, calcEv, calc, dadosDe, textoWhats, vencida, leve, criarNumerado, visual: { aoRedimensionar, CSS, LOGO, topo, pe, capa, contato, empresa, imagem, imprimirHtml, VENDEDORES, CNPJ, dataLonga, mesAno, numx, num, linhas, hoje } };
   window.P3.register("propostas", { render });
 })();
