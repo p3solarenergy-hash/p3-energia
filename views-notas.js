@@ -81,7 +81,9 @@
     const base = { regra_id: r.id, tipo: r.tipo || "nf", usina_ids: ids, usina_id: ids[0] || null, cliente_id: r.cliente_id || null, incluir_uc: comUc ? 1 : 0, competencia: comp, referencia: ref,
       emitente: ehBoleto(r) ? "p3" : r.emitente, tomador: r.tomador || (r.cliente_id ? nomeCliente(r.cliente_id) : ""), status: "emitida", data_emissao: hojeIso(), repasse_status: r.repasse ? "pendente" : "" };
     const c = calcCobranca(base, ref);
-    if (ehBoleto(r)) return { ...base, valor: c.cobrar || null, geradora_valor: c.uc, gestao_valor: c.gest, custos_valor: c.custos, repasse_valor: r.repasse ? c.repasse : null };
+    // Boleto: o vencimento já vem no dia 30 do mês; se ele já passou, fica para preencher.
+    const venc = FC.vencimentoBoleto(ref);
+    if (ehBoleto(r)) return { ...base, data_emissao: venc >= hojeIso() ? venc : "", valor: c.cobrar || null, geradora_valor: c.uc, gestao_valor: c.gest, custos_valor: c.custos, repasse_valor: r.repasse ? c.repasse : null };
     const valor = r.valor_padrao || c.cobrar || null;
     const gestao = r.repasse && valor ? (c.gest || gestaoDasUsinas(ids, valor, ref)) : null;
     const uc = comUc ? c.uc : 0;

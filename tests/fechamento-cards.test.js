@@ -152,7 +152,7 @@ test("textoCobranca norte: usinas, total do boleto e vencimento", () => {
   assert.match(t, /Sol Azul 4/);
   assert.match(t, /Sol Azul 2/);
   assert.match(t, /R\$ 10\.191,92/);
-  assert.match(t, /25\//);
+  assert.match(t, /vencimento 30\/11\/2026/);
 });
 
 test("textoDono sol azul em inglês", () => {
@@ -284,11 +284,11 @@ test("gomes: mês sem movimento nos créditos fica pendente com o aviso", () => 
 });
 
 // ───────── prazos do pagamento do cliente e do repasse ─────────
-test("prazo do pagamento: boleto no dia da regra, NF dia + 10, sem regra dia 15; repasse +5 dias", () => {
+test("prazo do pagamento: boleto dia 30 do próprio mês, NF dia + 10, sem regra dia 15; repasse +5 dias", () => {
   const cs = FC.montarCards(base(), "2026-11", extra());
   const norte = card(cs, "cli:c_norte|u2+u4"), delta = card(cs, "cli:c_delta|u1"), star = card(cs, "cli:c_star|us_renato"), tv = card(cs, "cli:c_tv|u_mauro");
-  assert.equal(passo(norte, "cliente_pagou").prazo, "2026-12-25");
-  assert.equal(passo(norte, "repasse").prazo, "2026-12-30");
+  assert.equal(passo(norte, "cliente_pagou").prazo, "2026-11-30");
+  assert.equal(passo(norte, "repasse").prazo, "2026-12-05");
   assert.equal(passo(delta, "cliente_pagou").prazo, "2027-01-15"); // Delta paga 2 meses depois (rel_atraso 2)
   assert.equal(passo(delta, "repasse").prazo, "2027-01-20");
   assert.equal(passo(star, "cliente_pagou").prazo, "2026-12-15");
@@ -299,7 +299,7 @@ test("prazo do pagamento: boleto no dia da regra, NF dia + 10, sem regra dia 15;
 test("repasse conta 5 dias a partir do dia em que o cliente pagou", () => {
   const c = card(FC.montarCards(base(), "2026-11", extra({ marcas: [{ chave: "cli:c_norte|u2+u4", competencia: "2026-11", passo: "cliente_pagou", feito_em: "2026-12-20" }] })), "cli:c_norte|u2+u4");
   assert.equal(passo(c, "repasse").prazo, "2026-12-25");
-  assert.equal(passo(c, "cliente_pagou").prazo, "2026-12-25");
+  assert.equal(passo(c, "cliente_pagou").prazo, "2026-11-30");
 });
 
 test("repasse com virada de mês", () => {
@@ -314,7 +314,11 @@ test("pagamento do cliente vencido deixa o card atrasado", () => {
 });
 
 test("prazoPagamento: boleto, NF, vários, sem regra", () => {
-  assert.equal(FC.prazoPagamento([{ tipo: "boleto", dia: 25 }], "2026-11"), "2026-12-25");
+  const bol = [{ id: "b", tipo: "boleto", dia: 20 }];
+  assert.equal(FC.prazoPagamento(bol, "2027-01"), "2027-01-30");
+  assert.equal(FC.prazoPagamento(bol, "2027-02"), "2027-02-28");
+  // O vencimento do boleto lançado manda (ex.: o de dez combinado para 05/01).
+  assert.equal(FC.prazoPagamento(bol, "2026-12", 1, [{ regra_id: "b", data_emissao: "2027-01-05" }]), "2027-01-05");
   assert.equal(FC.prazoPagamento([{ tipo: "nf", dia: 5 }], "2026-11"), "2026-12-15");
   assert.equal(FC.prazoPagamento([{ tipo: "nf", dia: 5 }, { tipo: "nf", dia: 5 }], "2026-11"), "2026-12-15");
   assert.equal(FC.prazoPagamento([], "2026-11"), "2026-12-15");

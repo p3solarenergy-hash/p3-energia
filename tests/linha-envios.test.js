@@ -99,9 +99,12 @@ test("grupos por prazo: atrasado, semana, próximos e feitos dos últimos 60 dia
   assert.ok(g.atrasado.includes(achar(r, "envio_cliente", "2026-10", DELTA))); // 05/12
   assert.ok(g.semana.length + g.proximos.length > 0);
   // casos fixos
-  const nov = achar(r, "cliente_pagou", "2026-11", NORTE); // 25/12
-  assert.equal(nov.data, "2026-12-25");
-  assert.ok(g.proximos.includes(nov));
+  const nov = achar(r, "cliente_pagou", "2026-11", NORTE); // boleto: 30 do próprio mês
+  assert.equal(nov.data, "2026-11-30");
+  assert.ok(g.atrasado.includes(nov));
+  const dez = achar(r, "cliente_pagou", "2026-12", NORTE);
+  assert.equal(dez.data, "2026-12-30");
+  assert.ok(g.proximos.includes(dez));
   const tv = achar(r, "cliente_pagou", "2026-11", "cli:c_tv|u_mauro"); // 05+10 = 15/12 -> semana
   assert.equal(tv.data, "2026-12-15");
   assert.ok(g.semana.includes(tv));

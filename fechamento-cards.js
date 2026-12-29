@@ -77,13 +77,17 @@
   // Quantos meses depois do mês de referência a cobrança da regra é emitida. O boleto sem NF sai no próprio mês (o de dez
   // sai em dez e o cliente paga no mês seguinte); a NF segue o atraso do cliente.
   const atrasoRegra = (r, cli) => ehBoleto(r) ? 0 : atrasoNf(cli);
-  // Prazo do pagamento do cliente, no mês da cobrança (referência + atraso): boleto = dia da regra; NF = dia da regra + 10
-  // (dia 5 → 15); sem regra = dia 15. Com várias regras, vale a do boleto, senão a data mais cedo.
-  function prazoPagamento(regras, comp, atraso = 1) {
+  // Vencimento do boleto sem NF: dia 30 do próprio mês (em fevereiro, o último dia).
+  const VENCE_BOLETO = 30;
+  const vencimentoBoleto = comp => dia(comp, VENCE_BOLETO);
+  // Prazo do pagamento do cliente: boleto sem NF = o vencimento do boleto lançado ou, sem ele, o padrão acima;
+  // NF = dia da regra + 10 no mês da cobrança (dia 5 → 15); sem regra = dia 15. Com várias regras, vale a do boleto,
+  // senão a data mais cedo.
+  function prazoPagamento(regras, comp, atraso = 1, notas = []) {
     const mes = motor.addMonths(comp, atraso), lista = (regras || []).filter(Boolean);
     if (!lista.length) return dia(mes, 15);
     const boleto = lista.find(ehBoleto);
-    if (boleto) return dia(mes, boleto.dia);
+    if (boleto) return (notas.find(x => x.regra_id === boleto.id && x.data_emissao) || {}).data_emissao || vencimentoBoleto(comp);
     return lista.map(r => dia(mes, n(r.dia) + 10)).sort()[0];
   }
 
@@ -252,7 +256,7 @@
 
         // 6 — cliente pagou (sempre à mão).
         const pagou = marcaDe(marcas, g.chave, comp, "cliente_pagou");
-        const prazoPagou = prazoPagamento(g.regras, comp, atrasoNf(cli));
+        const prazoPagou = prazoPagamento(g.regras, comp, atrasoNf(cli), card.notas);
         passos.push({ id: "cliente_pagou", rotulo: "Cliente pagou", feito: !!pagou, manual: true, prazo: prazoPagou, detalhe: pagou && pagou.feito_em ? `em ${pagou.feito_em}` : "" });
 
         // 7 — repasse ao dono (quando a P3 recebe o arrendamento e repassa) + texto do dono.
@@ -381,5 +385,5 @@
     return r2(v);
   }
 
-  return { INICIO_ENVIOS, lerArrendamento, cobranca, textoBoleto, prazoPagamento, montarCards, pendencias, proximoPasso, situacaoDaUsina, notaDoMes, aEmitir, atrasoNf, atrasoRegra, notasDeRepasse, cardDaNota, corpoRepasse, reembolsosDoRepasse, textoCobranca, textoDono };
+  return { INICIO_ENVIOS, lerArrendamento, cobranca, textoBoleto, vencimentoBoleto, prazoPagamento, montarCards, pendencias, proximoPasso, situacaoDaUsina, notaDoMes, aEmitir, atrasoNf, atrasoRegra, notasDeRepasse, cardDaNota, corpoRepasse, reembolsosDoRepasse, textoCobranca, textoDono };
 });
