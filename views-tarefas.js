@@ -479,7 +479,7 @@
         o: l.tipo === "cliente" ? "Relatório do cliente" : "Relatório do dono", feito: !!l.enviado,
         descricao: `Gerar e enviar o extrato ${l.tipo === "cliente" ? "de economia" : "de repasse"} de ${fmt.mesLongo(l.ref)} até o dia ${DIA_RELATORIO}. Depois, marcar o envio no Fechamento de ${fmt.mesLongo(l.ref)}.` });
       for (const r of regras.filter(x => x.ativo !== 0)) {
-        const FC = window.P3_FECH_CARDS, atraso = FC ? FC.atrasoNf(r.cliente_id ? P.db().by.clientes.get(r.cliente_id) : null) : 0;
+        const FC = window.P3_FECH_CARDS, atraso = FC ? FC.atrasoRegra(r, r.cliente_id ? P.db().by.clientes.get(r.cliente_id) : null) : 0;
         const nome = alvo(r), prazo = diaNoMes(mes, r.dia), feito = FC ? !!FC.notaDoMes(notas, r, P.M.addMonths(mes, -atraso), atraso) : notas.some(x => x.regra_id === r.id && x.competencia === mes && x.status !== "cancelada");
         const base = { prazo, cliente: nome, feito, grupo: 0 };
         if (r.tipo === "boleto") out.push({ ...base, chave: `${mes}|boleto|${r.id}`, titulo: `Gerar boleto · ${nome}`, o: "Boleto", descricao: `${r.descricao || "Boleto sem NF"}. Valor projetado em NFs e cobranças; lançar o boleto lá com o arquivo.` });

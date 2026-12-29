@@ -99,9 +99,12 @@ test("grupos por prazo: atrasado, semana, próximos e feitos dos últimos 60 dia
   assert.ok(g.atrasado.includes(achar(r, "envio_cliente", "2026-10", DELTA))); // 05/12
   assert.ok(g.semana.length + g.proximos.length > 0);
   // casos fixos
-  const nov = achar(r, "cliente_pagou", "2026-11", NORTE); // 25/12
-  assert.equal(nov.data, "2026-12-25");
-  assert.ok(g.proximos.includes(nov));
+  const nov = achar(r, "cliente_pagou", "2026-11", NORTE); // boleto: 30 do próprio mês
+  assert.equal(nov.data, "2026-11-30");
+  assert.ok(g.atrasado.includes(nov));
+  const dez = achar(r, "cliente_pagou", "2026-12", NORTE);
+  assert.equal(dez.data, "2026-12-30");
+  assert.ok(g.proximos.includes(dez));
   const tv = achar(r, "cliente_pagou", "2026-11", "cli:c_tv|u_mauro"); // 05+10 = 15/12 -> semana
   assert.equal(tv.data, "2026-12-15");
   assert.ok(g.semana.includes(tv));
@@ -153,7 +156,7 @@ test("avisos de NF/boleto entram como prova no mês da emissão (referência + a
   // Este cliente é cobrado 2 meses depois: a nota mandada em dez é a do mês de out.
   assert.deepEqual(achar(r, "emissao", "2026-10", DELTA).vistos.map(v => v.id), ["f"]);
   assert.deepEqual(achar(r, "emissao", "2026-11", DELTA).vistos, []);
-  assert.deepEqual(achar(r, "emissao", "2026-10", NORTE).vistos.map(v => v.id), ["d"]);
+  assert.deepEqual(achar(r, "emissao", "2026-11", NORTE).vistos.map(v => v.id), ["d"]); // boleto sem NF: no próprio mês
   assert.deepEqual(achar(r, "cliente_pagou", "2026-10", DELTA).vistos, []);
   assert.deepEqual(achar(r, "repasse", "2026-10", DELTA).vistos, []);
 });
@@ -189,4 +192,11 @@ test("NF lançada mas falta o boleto da NF: emissão fica com a data da regra e 
   assert.equal(i.atrasado, true);
   assert.deepEqual(i.falta, ["Boleto da NF"]);
   assert.ok(r.grupos.atrasado.includes(i));
+});
+
+test("mês de hoje: entra só a cobrança do boleto sem NF, com o dia da regra neste mês", () => {
+  const r = L.montarLinha(base(), extra(), HOJE), dez = r.itens.filter(i => i.referencia === "2026-12");
+  assert.deepEqual([...new Set(dez.map(i => i.chave))], [NORTE]);
+  assert.equal(achar(r, "emissao", "2026-12", NORTE).data, "2026-12-25");
+  assert.ok(!dez.some(i => i.passo === "envio_cliente"));
 });
