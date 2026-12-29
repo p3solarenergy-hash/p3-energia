@@ -153,8 +153,10 @@
     // gestão: o imposto é da P3, não sai do dono.
     const us = (db.usinas || []).find(u => u.id === usinaId);
     if (us && ["dono", "dividido"].includes(us.arrendamento_recebe)) return [];
-    const nf = (db.notasFiscais || []).filter(x => x.competencia === comp && x.emitente === "p3" && x.tipo !== "boleto" && n(x.custo_pct) > 0 && x.repasse_valor != null && x.status !== "cancelada" && daUsina(x, usinaId));
-    if (nf.length) return nf.map(x => ({ descricao: `Imposto da NF da P3 (${n(x.custo_pct)}%)`, valor: parteDaNf(ix, x, usinaId, x.referencia || comp, n(x.valor) * n(x.custo_pct) / 100), origem: "nf" }));
+    // O desconto cai no mês que a nota cobra (referência), não no mês em que ela saiu: duas notas emitidas no mesmo mês
+    // não podem descontar duas vezes do mesmo mês do dono.
+    const nf = (db.notasFiscais || []).filter(x => (x.referencia || x.competencia) === comp && x.emitente === "p3" && x.tipo !== "boleto" && n(x.custo_pct) > 0 && x.repasse_valor != null && x.status !== "cancelada" && daUsina(x, usinaId));
+    if (nf.length) return nf.map(x => ({ descricao: `Imposto da NF da P3 (${n(x.custo_pct)}%)`, valor: parteDaNf(ix, x, usinaId, comp, n(x.valor) * n(x.custo_pct) / 100), origem: "nf" }));
     if (!(arrendamento > 0)) return [];
     return (db.nfRegras || []).filter(r => r.ativo !== 0 && r.emitente === "p3" && r.tipo !== "boleto" && Number(r.repasse) === 1 && n(r.custo_pct) > 0 && daUsina(r, usinaId))
       .map(r => ({ descricao: `Imposto da NF da P3 (${n(r.custo_pct)}%)`, valor: r2(arrendamento * n(r.custo_pct) / 100), origem: "nf-previsto" }));
