@@ -289,14 +289,15 @@
   }
 
   // Mês de referência (o da tela Fechamento) de uma tarefa do fechamento: a chave guarda o mês do ENVIO; volta o
-  // atraso de quem recebe (rel_atraso do cadastro, padrão 1). NF e boleto seguem o cliente, com atraso mínimo de 1.
+  // atraso de quem recebe (rel_atraso do cadastro, padrão 1). A NF segue o cliente, com atraso mínimo de 1; o boleto
+  // sem NF sai no próprio mês.
   function mesDoFechamento(t, base) {
     const [mes, tipo, quem, id] = String((t && t.origem_tipo === "fechamento" && t.origem_id) || "").split("|");
     if (!/^\d{4}-\d{2}$/.test(mes)) return null;
     const atraso = x => (x && x.rel_atraso != null && x.rel_atraso !== "" ? Number(x.rel_atraso) || 0 : 1);
     const cli = lista(base && base.clientes);
     const n = tipo === "rel" ? atraso(quem === "dono" ? lista(base && base.donos).find(d => d.id === id) : cli.find(c => c.id === id))
-      : Math.max(1, atraso(cli.find(c => c.nome === t.cliente)));
+      : tipo === "boleto" ? 0 : Math.max(1, atraso(cli.find(c => c.nome === t.cliente)));
     const [a, m] = mes.split("-").map(Number);
     return new Date(Date.UTC(a, m - 1 - n, 1, 12)).toISOString().slice(0, 7);
   }

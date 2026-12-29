@@ -198,7 +198,7 @@
   const FAZER = {
     async emitir({ comp, id, main, atualizar }) {
       const regra = extra.regras.find(x => x.id === id), cli = regra.cliente_id ? db().by.clientes.get(regra.cliente_id) : null;
-      await P3.notas.editarNf(main, P3.notas.novaDaRegra(regra, M.addMonths(comp, FC.atrasoNf(cli))), atualizar);
+      await P3.notas.editarNf(main, P3.notas.novaDaRegra(regra, M.addMonths(comp, FC.atrasoRegra(regra, cli))), atualizar);
     },
     async vernf({ id, main, atualizar }) { await P3.notas.editarNf(main, extra.notas.find(x => x.id === id), atualizar); },
     async repassei({ id, atualizar }) { toast(await P3.notas.repassar(extra.notas.find(x => x.id === id), P3.hoje()), "ok"); await atualizar(); },

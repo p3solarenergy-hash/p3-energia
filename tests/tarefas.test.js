@@ -52,7 +52,7 @@ test("mês do fechamento de uma tarefa: mês do envio menos o atraso de quem rec
   assert.equal(mes("2027-01|rel|cliente|c2"), "2026-12");
   assert.equal(mes("2027-01|rel|dono|d1"), "2027-01");
   assert.equal(mes("2027-01|nf|r1", "Cliente Um"), "2026-11");
-  assert.equal(mes("2027-01|boleto|r2", "Cliente que saiu"), "2026-12");
+  assert.equal(mes("2027-01|boleto|r2", "Cliente que saiu"), "2027-01"); // boleto sem NF sai no próprio mês
   assert.equal(A.mesDoFechamento({ origem_tipo: "obra", origem_id: "o1" }, base), null);
   assert.equal(A.mesDoFechamento({ origem_tipo: "fechamento", origem_id: "torto" }, base), null);
 });

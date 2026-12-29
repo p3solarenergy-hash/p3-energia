@@ -39,12 +39,12 @@ test("SA 3 sem cliente vira acompanhamento", () => {
   assert.deepEqual(c.passos.map(p => p.id), ["faturas", "arrendamento", "custos", "envio_dono"]);
 });
 
-test("nota com referencia do mês marca emissão; sem referencia usa competência + 1", () => {
+test("nota com referencia do mês marca emissão; boleto sem referencia vale no próprio mês", () => {
   const comRef = card(FC.montarCards(base(), "2026-11", extra({ notas: [{ id: "n1", regra_id: "nr_norte", competencia: "2026-11", referencia: "2026-11", status: "emitida" }] })), "cli:c_norte|u2+u4");
   assert.equal(passo(comRef, "emissao").feito, true);
-  const semRef = card(FC.montarCards(base(), "2026-11", extra({ notas: [{ id: "n1", regra_id: "nr_norte", competencia: "2026-12", status: "emitida" }] })), "cli:c_norte|u2+u4");
+  const semRef = card(FC.montarCards(base(), "2026-11", extra({ notas: [{ id: "n1", regra_id: "nr_norte", competencia: "2026-11", status: "emitida" }] })), "cli:c_norte|u2+u4");
   assert.equal(passo(semRef, "emissao").feito, true);
-  const outroMes = card(FC.montarCards(base(), "2026-11", extra({ notas: [{ id: "n1", regra_id: "nr_norte", competencia: "2026-11", status: "emitida" }] })), "cli:c_norte|u2+u4");
+  const outroMes = card(FC.montarCards(base(), "2026-11", extra({ notas: [{ id: "n1", regra_id: "nr_norte", competencia: "2026-12", status: "emitida" }] })), "cli:c_norte|u2+u4");
   assert.equal(passo(outroMes, "emissao").feito, false);
 });
 
@@ -111,7 +111,7 @@ test("prazo do relatório: dia 5 de mês + rel_atraso", () => {
   assert.equal(passo(c, "envio_cliente").prazo, "2027-01-05");
   const n = card(FC.montarCards(base(), "2026-11", extra()), "cli:c_norte|u2+u4");
   assert.equal(passo(n, "envio_cliente").prazo, "2026-12-05");
-  assert.equal(passo(n, "emissao").prazo, "2026-12-25");
+  assert.equal(passo(n, "emissao").prazo, "2026-11-25"); // o boleto sem NF sai no próprio mês
 });
 
 test("marca manual cliente_pagou fecha o passo", () => {
@@ -390,12 +390,13 @@ test("notas a emitir: vale o mês de referência, como nos cards", () => {
   const db = base(), rs = regras().map(r => ({ ...r, criado_em: "2026-11-05" }));
   const faltam = notas => FC.aEmitir(rs, notas, db.clientes, "2026-12").map(p => `${p.regra.id} ${p.comp} ${p.ref}`);
   assert.ok(faltam([]).includes("nr_delta 2026-12 2026-10"));
-  assert.ok(faltam([]).includes("nr_norte 2026-12 2026-11"));
+  assert.ok(faltam([]).includes("nr_norte 2026-12 2026-12"));
+  assert.ok(faltam([]).includes("nr_norte 2026-11 2026-11"));
   assert.ok(!faltam([]).some(x => / 2026-10 /.test(x)), "antes de a regra existir não cobra");
-  // Boleto do mês de nov lançado ainda em nov: é a nota de nov, não falta mais nada em dez e não cobre out.
+  // Boleto do mês de nov lançado ainda em nov: é a nota de nov, não falta mais e não cobre dez.
   const nota = { id: "n1", regra_id: "nr_norte", competencia: "2026-11", referencia: "2026-11", status: "emitida" };
-  assert.ok(!faltam([nota]).includes("nr_norte 2026-12 2026-11"));
-  assert.ok(faltam([nota]).includes("nr_norte 2026-11 2026-10"));
+  assert.ok(!faltam([nota]).includes("nr_norte 2026-11 2026-11"));
+  assert.ok(faltam([nota]).includes("nr_norte 2026-12 2026-12"), "o boleto de nov não cobre o de dez");
   assert.equal(FC.aEmitir(rs.map(r => ({ ...r, ativo: 0 })), [], db.clientes, "2026-12").length, 0);
 });
 
@@ -404,4 +405,15 @@ test("proximoPasso: o de prazo mais cedo; sem prazo vem depois; card fechado nã
   assert.equal(FC.proximoPasso(c).prazo, "2026-12-05");
   assert.equal(FC.proximoPasso({ passos: [{ id: "a", feito: true }] }), null);
   assert.equal(FC.proximoPasso({ passos: [{ id: "a" }, { id: "b", prazo: "2026-12-09" }] }).id, "b");
+});
+
+test("texto do boleto: uma linha por usina na ordem do nome, a Copel, e a soma fecha com o valor", () => {
+  const db = base(), M = require("../motor.js");
+  const x = { tipo: "boleto", cliente_id: "c_norte", usina_ids: ["u2", "u4"], incluir_uc: 1 };
+  const c = FC.cobranca(M.calcMes(db, "2026-11"), x);
+  const txt = FC.textoBoleto(c);
+  assert.equal(txt, "Arrendamento usina 1 R$ 5.500,00\nArrendamento usina 2 R$ 4.500,00\nCopel usinas R$ 191,92");
+  const soma = txt.match(/[\d.]+,\d{2}/g).reduce((s, v) => s + Number(v.replace(/\./g, "").replace(",", ".")), 0);
+  assert.equal(Math.round(soma * 100), Math.round(c.cobrar * 100));
+  assert.doesNotMatch(FC.textoBoleto(FC.cobranca(M.calcMes(db, "2026-11"), { ...x, incluir_uc: 0 })), /Copel/);
 });

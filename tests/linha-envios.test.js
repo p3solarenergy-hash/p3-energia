@@ -153,7 +153,7 @@ test("avisos de NF/boleto entram como prova no mês da emissão (referência + a
   // Este cliente é cobrado 2 meses depois: a nota mandada em dez é a do mês de out.
   assert.deepEqual(achar(r, "emissao", "2026-10", DELTA).vistos.map(v => v.id), ["f"]);
   assert.deepEqual(achar(r, "emissao", "2026-11", DELTA).vistos, []);
-  assert.deepEqual(achar(r, "emissao", "2026-10", NORTE).vistos.map(v => v.id), ["d"]);
+  assert.deepEqual(achar(r, "emissao", "2026-11", NORTE).vistos.map(v => v.id), ["d"]); // boleto sem NF: no próprio mês
   assert.deepEqual(achar(r, "cliente_pagou", "2026-10", DELTA).vistos, []);
   assert.deepEqual(achar(r, "repasse", "2026-10", DELTA).vistos, []);
 });
@@ -189,4 +189,11 @@ test("NF lançada mas falta o boleto da NF: emissão fica com a data da regra e 
   assert.equal(i.atrasado, true);
   assert.deepEqual(i.falta, ["Boleto da NF"]);
   assert.ok(r.grupos.atrasado.includes(i));
+});
+
+test("mês de hoje: entra só a cobrança do boleto sem NF, com o dia da regra neste mês", () => {
+  const r = L.montarLinha(base(), extra(), HOJE), dez = r.itens.filter(i => i.referencia === "2026-12");
+  assert.deepEqual([...new Set(dez.map(i => i.chave))], [NORTE]);
+  assert.equal(achar(r, "emissao", "2026-12", NORTE).data, "2026-12-25");
+  assert.ok(!dez.some(i => i.passo === "envio_cliente"));
 });

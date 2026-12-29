@@ -35,7 +35,7 @@
     const chip = (v, l) => `<button class="btn sm ${ui.cli === v ? "primary" : "ghost"}" data-cli="${esc(v)}">${esc(l)}</button>`;
     main.innerHTML = `
       <div class="head"><div><h1>Envios e pagamentos</h1>
-        <p>Relatórios, NF/boleto, pagamento do cliente e repasse ao dono, de ${esc(mesCurto(L.mesesAbertos(hojeBr())[0] || ""))} até o mês passado. O que aparece no WhatsApp entra sozinho; pagamento e repasse só com a sua confirmação.</p></div></div>
+        <p>Relatórios, NF/boleto, pagamento do cliente e repasse ao dono, de ${esc(mesCurto(L.mesesAbertos(hojeBr())[0] || ""))} até o mês passado (o boleto sem NF já entra no próprio mês). O que aparece no WhatsApp entra sozinho; pagamento e repasse só com a sua confirmação.</p></div></div>
       <div class="kpis" style="margin-bottom:14px">
         ${kpi("Atrasados", F.vermelho(g.atrasado.length), "prazo passou")}
         ${kpi("Esta semana", String(g.semana.length), "vence em até 7 dias")}
